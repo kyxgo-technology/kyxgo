@@ -1,8 +1,10 @@
 User-agent: Googlebot
 Allow: /
+Disallow: /dashboard
 
 User-agent: Bingbot
 Allow: /
+Disallow: /dashboard
 
 User-agent: Twitterbot
 Allow: /
@@ -12,3 +14,6 @@ Allow: /
 
 User-agent: *
 Allow: /
+Disallow: /dashboard
+
+Sitemap: https://kyxgo.lovable.app/sitemap.xml
