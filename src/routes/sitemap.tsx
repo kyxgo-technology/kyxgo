@@ -29,7 +29,7 @@ function Sitemap() {
       <section className="sitemap-content page-width">
         <div className="sitemap-groups">
           <section className="sitemap-group">
-            <div className="sitemap-group-title"><Map aria-hidden="true" /><h2>Main pages</h2></div>
+            <div className="sitemap-group-title"><h2>Main pages</h2></div>
             <ul>
               <li><Link to="/">Home <ArrowUpRight aria-hidden="true" /></Link></li>
               <li><Link to="/projects">Projects <ArrowUpRight aria-hidden="true" /></Link></li>
@@ -60,10 +60,10 @@ function Sitemap() {
           <section className="sitemap-group">
             <div className="sitemap-group-title"><FileText aria-hidden="true" /><h2>Crawler files</h2></div>
             <ul>
-              <li><a href="/sitemap.xml">XML sitemap <ArrowUpRight aria-hidden="true" /></a></li>
-              <li><a href="/robots.txt">Robots instructions <ArrowUpRight aria-hidden="true" /></a></li>
+              <li><a href="/sitemap.xml" target="_blank" rel="noreferrer">XML sitemap <ArrowUpRight aria-hidden="true" /></a></li>
+              <li><a href="/robots.txt" target="_blank" rel="noreferrer">Robots instructions <ArrowUpRight aria-hidden="true" /></a></li>
             </ul>
-            <p className="sitemap-note">The XML sitemap will be available after a public website address is configured.</p>
+            <p className="sitemap-note">Live XML sitemap active at https://kyxgo.lovable.app/sitemap.xml</p>
           </section>
         </div>
         <div className="sitemap-footer-note"><LockKeyhole aria-hidden="true" /><span>Privacy, clarity, and a lighter footprint guide every page.</span></div>
