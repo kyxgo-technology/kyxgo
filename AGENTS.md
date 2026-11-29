@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Kyxgo site architecture
+
+- Keep public content in TanStack file routes under the shared `SiteShell`, and lazy-load Firebase Auth/Analytics helpers so the public pages stay fast and SSR-safe.
