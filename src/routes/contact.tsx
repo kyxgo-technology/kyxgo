@@ -32,9 +32,9 @@ const COOLDOWN_STORAGE_KEY = "kyxgo-contact-last-submission";
 const emptyFields: ContactFields = { name: "", email: "", subject: "", message: "" };
 
 const communitySearchLinks = [
-  { name: "GitHub", href: "https://github.com/search?q=Kyxgo+Technology&type=repositories" },
-  { name: "Devpost", href: "https://devpost.com/search?query=Kyxgo+Technology" },
-  { name: "Microsoft Store", href: "https://apps.microsoft.com/search?query=Aadi%20Vault" },
+  { name: "GitHub listings", href: "https://github.com/search?q=Kyxgo+Technology&type=repositories" },
+  { name: "Devpost listings", href: "https://devpost.com/search?query=Kyxgo+Technology" },
+  { name: "Aadi Vault · Microsoft Store", href: "https://apps.microsoft.com/detail/xp99bwbbqm3q3t?hl=en-GB&gl=IN" },
 ];
 
 function Contact() {
@@ -205,6 +205,15 @@ function Contact() {
             <p className="eyebrow">Direct email</p>
             <a href={`mailto:${CONTACT_EMAIL}`} className="contact-email">{CONTACT_EMAIL}<ArrowRight aria-hidden="true" /></a>
             <p>For project enquiries, product feedback, or support.</p>
+          </div>
+          <div className="contact-leadership">
+            <p className="eyebrow">Leadership enquiries</p>
+            <h3>Yash Kumar</h3>
+            <p className="leadership-contact-role">Co-founder &amp; CTO</p>
+            <p>Database management and Linux operations at Kyxgo Technology.</p>
+            <a className="text-link" href="mailto:adityarai0133@gmail.com?subject=Leadership%20enquiry%20for%20Yash%20Kumar">
+              Contact through Kyxgo <ArrowRight aria-hidden="true" />
+            </a>
           </div>
           <div className="contact-channels">
             <p className="eyebrow">Find Kyxgo online</p>

@@ -84,7 +84,7 @@ function Index() {
               <Link to="/projects">Explore the projects <ArrowRight aria-hidden="true" /></Link>
             </Button>
             <Button asChild variant="outline" size="lg" className="button-glass">
-              <Link to="/about">Meet the founder</Link>
+              <Link to="/about">Meet the founders</Link>
             </Button>
           </div>
           <div className="hero-proof">

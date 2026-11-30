@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ArrowRight, Eye, Gauge, HeartHandshake, LockKeyhole, WifiOff } from "lucide-react";
+import { ArrowRight, Eye, Gauge, HeartHandshake, LockKeyhole, ShieldCheck, WifiOff } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { createPageMeta } from "@/lib/seo";
@@ -19,6 +19,23 @@ const principles = [
   { title: "Privacy is the default", description: "Personal content stays local unless a feature truly needs otherwise.", icon: LockKeyhole },
   { title: "Measure what matters", description: "Treat memory, startup time, and storage as design constraints.", icon: Gauge },
   { title: "Make technology reachable", description: "Build tools that respect real budgets and existing hardware.", icon: HeartHandshake },
+];
+
+const leaders = [
+  {
+    initials: "AR",
+    name: "Aditya Rai",
+    role: "Founder & CEO",
+    focus: "Software developer and cybersecurity and low-resource systems architect.",
+    icon: Eye,
+  },
+  {
+    initials: "YK",
+    name: "Yash Kumar",
+    role: "Co-founder & CTO",
+    focus: "Database manager and Linux operator at Kyxgo Technology.",
+    icon: ShieldCheck,
+  },
 ];
 
 function About() {
@@ -51,21 +68,28 @@ function About() {
         </div>
       </section>
 
-      <section className="founder-band">
-        <div className="page-width founder-layout">
-          <div className="founder-monogram" aria-label="Aditya Rai initials">AR<span>+</span></div>
-          <div className="founder-content">
-            <p className="eyebrow">Founder &amp; builder</p>
-            <h2>Aditya Rai</h2>
-            <p>
-              A software developer and student innovator from India, focused on building practical
-              tools that work well on everyday hardware and remain useful offline.
-            </p>
-            <a className="text-link" href="mailto:adityarai0133@gmail.com?subject=Hello%20Aditya">
-              Get in touch <ArrowRight aria-hidden="true" />
-            </a>
-          </div>
-          <div className="founder-caption"><Eye aria-hidden="true" /><span>BUILD WITH INTENTION</span></div>
+      <section className="leadership-section page-width" aria-labelledby="leadership-title">
+        <div className="leadership-heading">
+          <div><p className="eyebrow">The people behind Kyxgo</p><h2 id="leadership-title">Leadership, built around <span>useful work.</span></h2></div>
+          <p>Two technical perspectives, one shared commitment to practical, resource-conscious software.</p>
+        </div>
+        <div className="leadership-grid">
+          {leaders.map((leader) => {
+            const Icon = leader.icon;
+            return (
+              <article className="leadership-card" key={leader.name}>
+                <div className="leadership-card-top">
+                  <span className="leadership-monogram" aria-hidden="true">{leader.initials}</span>
+                  <span className="leadership-role"><Icon aria-hidden="true" />{leader.role}</span>
+                </div>
+                <h3>{leader.name}</h3>
+                <p>{leader.focus}</p>
+                <a className="text-link" href={`mailto:adityarai0133@gmail.com?subject=${encodeURIComponent(`Leadership enquiry for ${leader.name}`)}`}>
+                  Contact Kyxgo <ArrowRight aria-hidden="true" />
+                </a>
+              </article>
+            );
+          })}
         </div>
       </section>
 

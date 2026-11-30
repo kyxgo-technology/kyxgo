@@ -34,6 +34,33 @@ export async function signInWithFirebase(email: string, password: string) {
   return result.user;
 }
 
+export async function createFirebaseAccount(email: string, password: string, displayName: string) {
+  const [{ createUserWithEmailAndPassword, getAuth, updateProfile }, app] = await Promise.all([
+    import("firebase/auth"),
+    getFirebaseApp(),
+  ]);
+  const result = await createUserWithEmailAndPassword(getAuth(app), email, password);
+  const cleanDisplayName = displayName.trim().replace(/\s+/g, " ");
+  if (cleanDisplayName) await updateProfile(result.user, { displayName: cleanDisplayName });
+  return result.user;
+}
+
+export async function signInWithGoogleFirebase() {
+  const [{ getAuth, GoogleAuthProvider, signInWithPopup }, app] = await Promise.all([
+    import("firebase/auth"),
+    getFirebaseApp(),
+  ]);
+  return (await signInWithPopup(getAuth(app), new GoogleAuthProvider())).user;
+}
+
+export async function sendFirebasePasswordReset(email: string) {
+  const [{ getAuth, sendPasswordResetEmail }, app] = await Promise.all([
+    import("firebase/auth"),
+    getFirebaseApp(),
+  ]);
+  return sendPasswordResetEmail(getAuth(app), email);
+}
+
 export async function signOutFromFirebase() {
   const [{ getAuth, signOut }, app] = await Promise.all([import("firebase/auth"), getFirebaseApp()]);
   return signOut(getAuth(app));

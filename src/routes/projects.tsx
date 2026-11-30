@@ -39,7 +39,7 @@ const projects = [
     specs: ["AES-256 encryption", "Works offline", "Published on Microsoft Store"],
     architecture: "Encryption and file handling happen on your device. Your files do not need to be uploaded to a Kyxgo server.",
     action: "Search Microsoft Store",
-    href: "https://apps.microsoft.com/search?query=Aadi%20Vault",
+    href: "https://apps.microsoft.com/detail/xp99bwbbqm3q3t?hl=en-GB&gl=IN",
   },
   {
     id: "kyxgo-os",
