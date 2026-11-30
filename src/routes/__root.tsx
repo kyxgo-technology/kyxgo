@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
-  Outlet,
   Link,
   createRootRouteWithContext,
   useRouter,
@@ -13,6 +12,29 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { SiteShell } from "@/components/site-shell";
+
+const KYXGO_SCHEMA_JSON = JSON.stringify([
+  {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: "Kyxgo Technology",
+    alternateName: ["Kyxgo", "Kyxgo Official Website"],
+    url: "https://kyxgo.lovable.app/",
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    name: "Kyxgo Technology",
+    alternateName: "Kyxgo",
+    url: "https://kyxgo.lovable.app/",
+    founder: {
+      "@type": "Person",
+      name: "Aditya Rai",
+    },
+    description:
+      "Official website of Kyxgo Technology founded by Aditya Rai — building lightweight, offline-first software, cybersecurity utilities, Kyxgo Lite, Aadi Vault, and Kyxgo OS.",
+  },
+]);
 
 function NotFoundComponent() {
   return (
@@ -76,26 +98,37 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
-    // Every content route supplies its own title and description. Never add social images here:
-    // a root-level image would override the preview for all child pages.
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Kyxgo Technology" },
+      { title: "Kyxgo Technology — Official Website" },
       {
         name: "description",
-        content: "Lightweight, offline-first software and accessible tools from Kyxgo Technology.",
+        content:
+          "Official website of Kyxgo Technology founded by Aditya Rai. Lightweight, offline-first software, cybersecurity utilities, Kyxgo Lite, Aadi Vault, and Kyxgo OS.",
       },
-      { name: "author", content: "Kyxgo Technology" },
-      { property: "og:title", content: "Kyxgo Technology" },
+      {
+        name: "keywords",
+        content:
+          "Kyxgo, Kyxgo Technology, Kyxgo official website, Aditya Rai, Kyxgo Lite, Aadi Vault, Kyxgo OS, offline-first software",
+      },
+      { name: "author", content: "Aditya Rai — Kyxgo Technology" },
+      { name: "application-name", content: "Kyxgo Technology" },
+      { property: "og:site_name", content: "Kyxgo Technology" },
+      { property: "og:url", content: "https://kyxgo.lovable.app/" },
+      { property: "og:title", content: "Kyxgo Technology — Official Website" },
       {
         property: "og:description",
-        content: "Lightweight, offline-first software and accessible tools from Kyxgo Technology.",
+        content:
+          "Official website of Kyxgo Technology founded by Aditya Rai. Lightweight, offline-first software, cybersecurity utilities, Kyxgo Lite, Aadi Vault, and Kyxgo OS.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:title", content: "Kyxgo Technology — Official Website" },
     ],
     links: [
+      { rel: "canonical", href: "https://kyxgo.lovable.app/" },
+      { rel: "manifest", href: "/manifest.json" },
       {
         rel: "stylesheet",
         href: appCss,
@@ -114,6 +147,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: "https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap",
       },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+    ],
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: KYXGO_SCHEMA_JSON,
+      },
     ],
   }),
   shellComponent: RootShell,
@@ -141,7 +180,6 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <SiteShell />
     </QueryClientProvider>
   );
