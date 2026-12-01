@@ -1,4 +1,4 @@
-name: Auto Build & Deploy Kyxgo Website
+name: Render & Deploy Kyxgo TanStack Site
 
 on:
   push:
@@ -18,10 +18,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout full repository
+      - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -33,55 +31,39 @@ jobs:
         with:
           bun-version: latest
 
-      - name: Install dependencies (Auto-fallback)
+      - name: Install dependencies
+        run: bun install || npm install --legacy-peer-deps
+
+      - name: Build TanStack Start project
+        run: bun run build || npm run build
+
+      - name: Start server & capture static site for GitHub Pages
         run: |
-          if [ -f "bun.lock" ] || [ -f "bun.lockb" ]; then
-            bun install || npm install --legacy-peer-deps
-          else
-            npm install --legacy-peer-deps
+          mkdir -p gh-pages-dist
+          if [ -d ".output/public" ]; then
+            cp -r .output/public/* gh-pages-dist/ || true
           fi
 
-      - name: Build project (Auto-fallback)
-        run: |
-          if [ -f "bun.lock" ] || [ -f "bun.lockb" ]; then
-            bun run build || npm run build
-          else
-            npm run build
-          fi
+          # Start Nitro server in background and mirror rendered pages
+          node .output/server/index.mjs &
+          SERVER_PID=$!
+          sleep 4
 
-      - name: Auto-locate built site & configure GitHub Pages
-        id: locate
-        run: |
-          if [ -f ".output/public/index.html" ]; then
-            OUT_DIR=".output/public"
-          elif [ -f ".output/index.html" ]; then
-            OUT_DIR=".output"
-          elif [ -f "dist/index.html" ]; then
-            OUT_DIR="dist"
-          elif [ -f "build/index.html" ]; then
-            OUT_DIR="build"
-          else
-            FOUND_INDEX=$(find . -maxdepth 4 -name "index.html" ! -path "./index.html" ! -path "./node_modules/*" | head -n 1)
-            if [ -n "$FOUND_INDEX" ]; then
-              OUT_DIR=$(dirname "$FOUND_INDEX")
-            else
-              OUT_DIR="."
-            fi
-          fi
+          wget --mirror --convert-links --adjust-extension --page-requisites --no-parent --no-host-directories -P gh-pages-dist http://localhost:3000/ || true
 
-          echo "Deploying from: $OUT_DIR"
-          echo "out_dir=$OUT_DIR" >> $GITHUB_OUTPUT
+          kill $SERVER_PID || true
 
-          if [ "$OUT_DIR" != "." ]; then
-            cp "$OUT_DIR/index.html" "$OUT_DIR/404.html"
+          if [ -f "gh-pages-dist/index.html" ]; then
+            cp gh-pages-dist/index.html gh-pages-dist/404.html
           fi
-          touch "$OUT_DIR/.nojekyll"
-          echo "kyxgo.dpdns.org" > "$OUT_DIR/CNAME"
+          touch gh-pages-dist/.nojekyll
+          echo "kyxgo.dpdns.org" > gh-pages-dist/CNAME
+          ls -la gh-pages-dist
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ${{ steps.locate.outputs.out_dir }}
+          path: ./gh-pages-dist
 
   deploy:
     environment:
@@ -93,3 +75,4 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+        
