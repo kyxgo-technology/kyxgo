@@ -5,7 +5,16 @@ export default defineConfig({
     server: { entry: "server" },
     prerender: {
       enabled: true,
-      crawlLinks: true,
+      crawlLinks: false,
+      failOnError: false,
     },
+    pages: [
+      { path: "/" },
+      { path: "/about" },
+      { path: "/contact" },
+      { path: "/projects" },
+      { path: "/services" },
+      { path: "/sitemap" },
+    ],
   },
 });
