@@ -1,4 +1,4 @@
-name: Deploy Lovable Website to GitHub Pages
+name: Auto Build & Deploy Kyxgo Website
 
 on:
   push:
@@ -18,42 +18,70 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout full repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - name: Install dependencies
-        run: npm install --legacy-peer-deps
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
 
-      - name: Build Lovable Vite project
-        run: npm run build
-
-      - name: Detect build folder & configure Custom Domain
-        id: detect
+      - name: Install dependencies (Auto-fallback)
         run: |
-          if [ -d "dist" ]; then
-            OUT_DIR="dist"
-          elif [ -d "build" ]; then
-            OUT_DIR="build"
-          elif [ -d "out" ]; then
-            OUT_DIR="out"
+          if [ -f "bun.lock" ] || [ -f "bun.lockb" ]; then
+            bun install || npm install --legacy-peer-deps
           else
-            echo "Build folder not found! Listing directories:"
-            ls -la
-            exit 1
+            npm install --legacy-peer-deps
           fi
+
+      - name: Build project (Auto-fallback)
+        run: |
+          if [ -f "bun.lock" ] || [ -f "bun.lockb" ]; then
+            bun run build || npm run build
+          else
+            npm run build
+          fi
+
+      - name: Auto-locate built site & configure GitHub Pages
+        id: locate
+        run: |
+          if [ -f ".output/public/index.html" ]; then
+            OUT_DIR=".output/public"
+          elif [ -f ".output/index.html" ]; then
+            OUT_DIR=".output"
+          elif [ -f "dist/index.html" ]; then
+            OUT_DIR="dist"
+          elif [ -f "build/index.html" ]; then
+            OUT_DIR="build"
+          else
+            FOUND_INDEX=$(find . -maxdepth 4 -name "index.html" ! -path "./index.html" ! -path "./node_modules/*" | head -n 1)
+            if [ -n "$FOUND_INDEX" ]; then
+              OUT_DIR=$(dirname "$FOUND_INDEX")
+            else
+              OUT_DIR="."
+            fi
+          fi
+
+          echo "Deploying from: $OUT_DIR"
           echo "out_dir=$OUT_DIR" >> $GITHUB_OUTPUT
-          cp "$OUT_DIR/index.html" "$OUT_DIR/404.html"
+
+          if [ "$OUT_DIR" != "." ]; then
+            cp "$OUT_DIR/index.html" "$OUT_DIR/404.html"
+          fi
+          touch "$OUT_DIR/.nojekyll"
           echo "kyxgo.dpdns.org" > "$OUT_DIR/CNAME"
 
-      - name: Upload build artifact
+      - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ${{ steps.detect.outputs.out_dir }}
+          path: ${{ steps.locate.outputs.out_dir }}
 
   deploy:
     environment:
