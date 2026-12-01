@@ -1,4 +1,4 @@
-name: Render & Deploy Kyxgo TanStack Site
+name: Deploy Kyxgo Static Site
 
 on:
   push:
@@ -21,49 +21,31 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
 
       - name: Install dependencies
-        run: bun install || npm install --legacy-peer-deps
+        run: bun install
 
-      - name: Build TanStack Start project
-        run: bun run build || npm run build
+      - name: Build & Prerender Static Site
+        run: bun run build
 
-      - name: Start server & capture static site for GitHub Pages
+      - name: Prepare GitHub Pages folder
         run: |
-          mkdir -p gh-pages-dist
-          if [ -d ".output/public" ]; then
-            cp -r .output/public/* gh-pages-dist/ || true
+          mkdir -p site_out
+          cp -r .output/public/* site_out/
+          if [ -f "site_out/index.html" ]; then
+            cp site_out/index.html site_out/404.html
           fi
-
-          # Start Nitro server in background and mirror rendered pages
-          node .output/server/index.mjs &
-          SERVER_PID=$!
-          sleep 4
-
-          wget --mirror --convert-links --adjust-extension --page-requisites --no-parent --no-host-directories -P gh-pages-dist http://localhost:3000/ || true
-
-          kill $SERVER_PID || true
-
-          if [ -f "gh-pages-dist/index.html" ]; then
-            cp gh-pages-dist/index.html gh-pages-dist/404.html
-          fi
-          touch gh-pages-dist/.nojekyll
-          echo "kyxgo.dpdns.org" > gh-pages-dist/CNAME
-          ls -la gh-pages-dist
+          touch site_out/.nojekyll
+          echo "kyxgo.dpdns.org" > site_out/CNAME
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./gh-pages-dist
+          path: ./site_out
 
   deploy:
     environment:
@@ -75,4 +57,3 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-        
