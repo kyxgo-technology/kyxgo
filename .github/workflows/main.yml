@@ -32,15 +32,28 @@ jobs:
       - name: Build Lovable Vite project
         run: npm run build
 
-      - name: Configure Custom Domain & SPA Routing
+      - name: Detect build folder & configure Custom Domain
+        id: detect
         run: |
-          cp dist/index.html dist/404.html
-          echo "kyxgo.dpdns.org" > dist/CNAME
+          if [ -d "dist" ]; then
+            OUT_DIR="dist"
+          elif [ -d "build" ]; then
+            OUT_DIR="build"
+          elif [ -d "out" ]; then
+            OUT_DIR="out"
+          else
+            echo "Build folder not found! Listing directories:"
+            ls -la
+            exit 1
+          fi
+          echo "out_dir=$OUT_DIR" >> $GITHUB_OUTPUT
+          cp "$OUT_DIR/index.html" "$OUT_DIR/404.html"
+          echo "kyxgo.dpdns.org" > "$OUT_DIR/CNAME"
 
       - name: Upload build artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./dist
+          path: ${{ steps.detect.outputs.out_dir }}
 
   deploy:
     environment:
@@ -52,4 +65,3 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-        
