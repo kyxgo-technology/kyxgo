@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowUpRight, FileCode2, FileText, LockKeyhole, Map, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, FileCode2, FileText, LockKeyhole, ShieldCheck } from "lucide-react";
 
 import { useSiteActions } from "@/components/site-shell";
 import { createPageMeta } from "@/lib/seo";
@@ -63,7 +63,7 @@ function Sitemap() {
               <li><a href="/sitemap.xml" target="_blank" rel="noreferrer">XML sitemap <ArrowUpRight aria-hidden="true" /></a></li>
               <li><a href="/robots.txt" target="_blank" rel="noreferrer">Robots instructions <ArrowUpRight aria-hidden="true" /></a></li>
             </ul>
-            <p className="sitemap-note">Live XML sitemap active at https://kyxgo.lovable.app/sitemap.xml</p>
+            <p className="sitemap-note">Live XML sitemap active at https://kyxgo.dpdns.org/sitemap.xml</p>
           </section>
         </div>
         <div className="sitemap-footer-note"><LockKeyhole aria-hidden="true" /><span>Privacy, clarity, and a lighter footprint guide every page.</span></div>
