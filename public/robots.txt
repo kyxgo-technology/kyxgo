@@ -22,3 +22,10 @@ User-agent: *
 Allow: /
 
 Sitemap: https://kyxgo.dpdns.org/sitemap.xml
+User-agent: *
+Allow: /
+
+User-agent: Googlebot-Image
+Allow: /logo.png
+
+Sitemap: https://kyxgo.dpdns.org/sitemap.xml
