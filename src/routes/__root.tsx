@@ -19,14 +19,15 @@ const KYXGO_SCHEMA_JSON = JSON.stringify([
     "@type": "WebSite",
     name: "Kyxgo Technology",
     alternateName: ["Kyxgo", "Kyxgo Official Website"],
-    url: "https://kyxgo.lovable.app/",
+    url: "https://kyxgo.dpdns.org/",
   },
   {
     "@context": "https://schema.org",
     "@type": "Organization",
     name: "Kyxgo Technology",
     alternateName: "Kyxgo",
-    url: "https://kyxgo.lovable.app/",
+    url: "https://kyxgo.dpdns.org/",
+    logo: "https://kyxgo.dpdns.org/logo.png",
     founder: {
       "@type": "Person",
       name: "Aditya Rai",
@@ -115,19 +116,21 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "author", content: "Aditya Rai — Kyxgo Technology" },
       { name: "application-name", content: "Kyxgo Technology" },
       { property: "og:site_name", content: "Kyxgo Technology" },
-      { property: "og:url", content: "https://kyxgo.lovable.app/" },
+      { property: "og:url", content: "https://kyxgo.dpdns.org/" },
       { property: "og:title", content: "Kyxgo Technology — Official Website" },
       {
         property: "og:description",
         content:
           "Official website of Kyxgo Technology founded by Aditya Rai. Lightweight, offline-first software, cybersecurity utilities, Kyxgo Lite, Aadi Vault, and Kyxgo OS.",
       },
+      { property: "og:image", content: "https://kyxgo.dpdns.org/logo.png" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:title", content: "Kyxgo Technology — Official Website" },
+      { name: "twitter:image", content: "https://kyxgo.dpdns.org/logo.png" },
     ],
     links: [
-      { rel: "canonical", href: "https://kyxgo.lovable.app/" },
+      { rel: "canonical", href: "https://kyxgo.dpdns.org/" },
       { rel: "manifest", href: "/manifest.json" },
       {
         rel: "stylesheet",
@@ -146,7 +149,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: "https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap",
       },
-      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "icon", href: "/logo.png", type: "image/png", sizes: "192x192" },
+      { rel: "apple-touch-icon", href: "/logo.png" },
     ],
     scripts: [
       {
