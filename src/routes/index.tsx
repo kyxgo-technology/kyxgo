@@ -12,14 +12,16 @@ import {
 
 import { Button } from "@/components/ui/button";
 import workstationImage from "@/assets/kyxgo-workstation.jpg";
-import { createPageMeta } from "@/lib/seo";
+import { createCanonicalLink, createPageMeta } from "@/lib/seo";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: createPageMeta(
       "Kyxgo Technology | Lightweight software, made for everyone",
       "Explore offline-first software, privacy-minded utilities, and accessible tools built for low-resource Windows systems.",
+      "/",
     ),
+    links: [createCanonicalLink("/")],
   }),
   component: Index,
 });

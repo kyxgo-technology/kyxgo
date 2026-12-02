@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
-import { ArrowRight, Fingerprint, LogOut, Menu, ShieldCheck, X } from "lucide-react";
+import { ArrowRight, BookOpen, Fingerprint, LockKeyhole, LogOut, Menu, ShieldCheck, X } from "lucide-react";
 import type { User } from "firebase/auth";
 
 import { Button } from "@/components/ui/button";
@@ -15,8 +15,20 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { signInWithFirebase, signOutFromFirebase, subscribeToFirebaseAuth } from "@/lib/firebase";
-import { z } from "zod";
+import {
+  createFirebaseAccount,
+  sendFirebasePasswordReset,
+  signInWithFirebase,
+  signOutFromFirebase,
+  subscribeToFirebaseAuth,
+} from "@/lib/firebase";
+import {
+  AUTH_LIMITS,
+  authEmailSchema,
+  displayNameSchema,
+  getFirebaseAuthErrorMessage,
+  strongPasswordSchema,
+} from "@/lib/auth-validation";
 
 const navigation = [
   { label: "Home", to: "/" },
@@ -27,10 +39,7 @@ const navigation = [
   { label: "Sitemap", to: "/sitemap" },
 ] as const;
 
-const signInSchema = z.object({
-  email: z.string().trim().email().max(254),
-  password: z.string().min(1).max(128),
-});
+type AuthMode = "sign-in" | "sign-up" | "password-reset";
 
 type SiteActions = { openPrivacy: () => void };
 const SiteActionsContext = createContext<SiteActions>({ openPrivacy: () => undefined });
@@ -45,22 +54,34 @@ export function SiteShell() {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [signedInUser, setSignedInUser] = useState<User | null>(null);
+  const [authMode, setAuthMode] = useState<AuthMode>("sign-in");
+  const [authName, setAuthName] = useState("");
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
+  const [authConfirmPassword, setAuthConfirmPassword] = useState("");
   const [authError, setAuthError] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
+  const [authChecking, setAuthChecking] = useState(false);
 
   useEffect(() => {
     if (!authOpen) return;
     let active = true;
     let unsubscribe: (() => void) | undefined;
+    setAuthChecking(true);
     void subscribeToFirebaseAuth((user) => {
-      if (active) setSignedInUser(user);
+      if (active) {
+        setSignedInUser(user);
+        setAuthChecking(false);
+      }
     }).then((stop) => {
       if (active) unsubscribe = stop;
       else stop();
-    }).catch(() => {
-      if (active) setAuthError("Sign-in is unavailable. Please try again later.");
+    }).catch((error: unknown) => {
+      if (active) {
+        setAuthError(getFirebaseAuthErrorMessage(error, "sign-in"));
+        setAuthChecking(false);
+      }
     });
     return () => {
       active = false;
@@ -68,21 +89,57 @@ export function SiteShell() {
     };
   }, [authOpen]);
 
-  async function handleSignIn(event: FormEvent<HTMLFormElement>) {
+  async function handleAuthSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const validated = signInSchema.safeParse({ email: authEmail, password: authPassword });
-    if (!validated.success) {
+    const validatedEmail = authEmailSchema.safeParse(authEmail);
+    if (!validatedEmail.success) {
       setAuthError("Enter a valid email address and password.");
       return;
     }
+
+    if (authMode !== "password-reset" && (!authPassword || authPassword.length > AUTH_LIMITS.password)) {
+      setAuthError("Enter a password with no more than 128 characters.");
+      return;
+    }
+
+    if (authMode === "sign-up") {
+      const validatedName = displayNameSchema.safeParse(authName);
+      if (!validatedName.success) {
+        setAuthError(validatedName.error.issues[0]?.message ?? "Enter your name.");
+        return;
+      }
+      const validatedPassword = strongPasswordSchema.safeParse(authPassword);
+      if (!validatedPassword.success) {
+        setAuthError(validatedPassword.error.issues[0]?.message ?? "Choose a stronger password.");
+        return;
+      }
+      if (authPassword !== authConfirmPassword) {
+        setAuthError("Those passwords don't match.");
+        return;
+      }
+    }
+
     setAuthBusy(true);
     setAuthError("");
+    setAuthNotice("");
     try {
-      const user = await signInWithFirebase(validated.data.email, validated.data.password);
-      setSignedInUser(user);
-      setAuthPassword("");
-    } catch {
-      setAuthError("Sign-in did not work. Check your details and confirm email/password access is enabled.");
+      if (authMode === "sign-in") {
+        const user = await signInWithFirebase(validatedEmail.data, authPassword);
+        setSignedInUser(user);
+        setAuthPassword("");
+        setAuthConfirmPassword("");
+      } else if (authMode === "sign-up") {
+        const validatedName = displayNameSchema.parse(authName);
+        const user = await createFirebaseAccount(validatedEmail.data, authPassword, validatedName);
+        setSignedInUser(user);
+        setAuthPassword("");
+        setAuthConfirmPassword("");
+      } else {
+        await sendFirebasePasswordReset(validatedEmail.data);
+        setAuthNotice("If an account exists for this email, a password reset link is on its way.");
+      }
+    } catch (error) {
+      setAuthError(getFirebaseAuthErrorMessage(error, authMode));
     } finally {
       setAuthBusy(false);
     }
@@ -94,8 +151,8 @@ export function SiteShell() {
     try {
       await signOutFromFirebase();
       setSignedInUser(null);
-    } catch {
-      setAuthError("We could not sign you out. Please try again.");
+    } catch (error) {
+      setAuthError(getFirebaseAuthErrorMessage(error, "sign-out"));
     } finally {
       setAuthBusy(false);
     }
@@ -103,7 +160,25 @@ export function SiteShell() {
 
   function openAuth() {
     setAuthError("");
+    setAuthNotice("");
+    if (!signedInUser) setAuthMode("sign-in");
     setAuthOpen(true);
+  }
+
+  function changeAuthMode(mode: AuthMode) {
+    setAuthMode(mode);
+    setAuthError("");
+    setAuthNotice("");
+    setAuthPassword("");
+    setAuthConfirmPassword("");
+  }
+
+  function handleAuthOpenChange(open: boolean) {
+    setAuthOpen(open);
+    if (!open) {
+      setAuthPassword("");
+      setAuthConfirmPassword("");
+    }
   }
 
   const siteActions = { openPrivacy: () => setPrivacyOpen(true) };
@@ -115,7 +190,7 @@ export function SiteShell() {
         <header className="site-header">
           <div className="site-header-inner page-width">
             <Link to="/" className="brand-lockup" aria-label="Kyxgo Technology home" onClick={() => setMobileMenuOpen(false)}>
-              <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
+              <img className="brand-image" src="/logo.png" width="40" height="40" alt="" aria-hidden="true" />
               <span className="brand-name">Kyxgo <span>Technology</span></span>
             </Link>
             <nav className="desktop-navigation" aria-label="Main navigation">
@@ -169,7 +244,7 @@ export function SiteShell() {
           <div className="page-width footer-main">
             <div className="footer-brand-column">
               <Link to="/" className="brand-lockup footer-brand" aria-label="Kyxgo Technology home">
-                <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
+                <img className="brand-image" src="/logo.png" width="40" height="40" alt="" aria-hidden="true" />
                 <span className="brand-name">Kyxgo <span>Technology</span></span>
               </Link>
               <p>Lightweight, offline-first software for the devices and people that deserve better.</p>
@@ -222,16 +297,45 @@ export function SiteShell() {
           </DialogContent>
         </Dialog>
 
-        <Dialog open={authOpen} onOpenChange={setAuthOpen}>
+        <Dialog open={authOpen} onOpenChange={handleAuthOpenChange}>
           <DialogContent className="site-dialog auth-dialog">
-            {signedInUser ? (
+            {authChecking && !signedInUser ? (
+              <div className="auth-loading" role="status">Checking your Kyxgo account…</div>
+            ) : signedInUser ? (
               <>
                 <DialogHeader>
                   <p className="eyebrow">Kyxgo account</p>
-                  <DialogTitle>Your dashboard access</DialogTitle>
-                  <DialogDescription>Signed in as {signedInUser.email ?? "your account"}.</DialogDescription>
+                  <DialogTitle>Kyxgo Account Dashboard</DialogTitle>
+                  <DialogDescription>Your account details and product shortcuts.</DialogDescription>
                 </DialogHeader>
+                <section className="account-dashboard" aria-label="Account overview">
+                  <div className="account-identity">
+                    <span className="account-avatar" aria-hidden="true"><Fingerprint /></span>
+                    <div className="account-identity-copy">
+                      <strong>{signedInUser.displayName?.trim() || "Kyxgo member"}</strong>
+                      <span className="account-email">{signedInUser.email ?? "Email unavailable"}</span>
+                    </div>
+                    <span className={signedInUser.emailVerified ? "account-status account-status-verified" : "account-status"}>
+                      <span className="account-status-dot" />
+                      {signedInUser.emailVerified ? "Email verified" : "Account active"}
+                    </span>
+                  </div>
+                  <div className="account-links-heading"><p className="eyebrow">Your Kyxgo products</p><span>QUICK LINKS</span></div>
+                  <div className="account-quick-links">
+                    <Link to="/projects" hash="kyxgo-lite" className="account-product-link" onClick={() => handleAuthOpenChange(false)}>
+                      <BookOpen aria-hidden="true" />
+                      <span><strong>Kyxgo Lite</strong><small>Offline study and code library</small></span>
+                      <ArrowRight aria-hidden="true" />
+                    </Link>
+                    <Link to="/projects" hash="aadi-vault" className="account-product-link" onClick={() => handleAuthOpenChange(false)}>
+                      <LockKeyhole aria-hidden="true" />
+                      <span><strong>Aadi Vault</strong><small>Offline file encryption utility</small></span>
+                      <ArrowRight aria-hidden="true" />
+                    </Link>
+                  </div>
+                </section>
                 {authError && <p className="auth-error" role="alert">{authError}</p>}
+                {authNotice && <p className="auth-notice" role="status">{authNotice}</p>}
                 <DialogFooter>
                   <Button variant="outline" onClick={() => void handleSignOut()} disabled={authBusy}>
                     <LogOut aria-hidden="true" /> {authBusy ? "Signing out…" : "Sign out"}
@@ -243,18 +347,57 @@ export function SiteShell() {
               <>
                 <DialogHeader>
                   <p className="eyebrow">Kyxgo account</p>
-                  <DialogTitle>Sign in</DialogTitle>
-                  <DialogDescription>Use your Kyxgo account email and password.</DialogDescription>
+                  <DialogTitle>{authMode === "sign-up" ? "Create your account" : authMode === "password-reset" ? "Reset your password" : "Sign in"}</DialogTitle>
+                  <DialogDescription>
+                    {authMode === "sign-up"
+                      ? "Create a Kyxgo account with your email and password."
+                      : authMode === "password-reset"
+                        ? "We’ll email you a secure link to choose a new password."
+                        : "Use your Kyxgo account email and password."}
+                  </DialogDescription>
                 </DialogHeader>
-                <form className="auth-form" onSubmit={handleSignIn}>
-                  <div className="form-field"><Label htmlFor="auth-email">Email</Label><Input id="auth-email" type="email" autoComplete="username" maxLength={254} value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} required /></div>
-                  <div className="form-field"><Label htmlFor="auth-password">Password</Label><Input id="auth-password" type="password" autoComplete="current-password" maxLength={128} value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} required /></div>
+                {authMode !== "password-reset" && (
+                  <div className="auth-mode-switch" role="group" aria-label="Account action">
+                    <Button type="button" variant="ghost" className={authMode === "sign-in" ? "auth-mode-option auth-mode-active" : "auth-mode-option"} aria-pressed={authMode === "sign-in"} onClick={() => changeAuthMode("sign-in")}>Sign In</Button>
+                    <Button type="button" variant="ghost" className={authMode === "sign-up" ? "auth-mode-option auth-mode-active" : "auth-mode-option"} aria-pressed={authMode === "sign-up"} onClick={() => changeAuthMode("sign-up")}>Create Account</Button>
+                  </div>
+                )}
+                <form className="auth-form" onSubmit={handleAuthSubmit} noValidate>
+                  {authMode === "sign-up" && (
+                    <div className="form-field">
+                      <Label htmlFor="auth-name">Display name</Label>
+                      <Input id="auth-name" type="text" autoComplete="name" maxLength={AUTH_LIMITS.displayName} value={authName} onChange={(event) => setAuthName(event.target.value)} required />
+                    </div>
+                  )}
+                  <div className="form-field"><Label htmlFor="auth-email">Email</Label><Input id="auth-email" type="email" autoComplete="email" maxLength={AUTH_LIMITS.email} value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} required /></div>
+                  {authMode !== "password-reset" && (
+                    <div className="form-field">
+                      <Label htmlFor="auth-password">Password</Label>
+                      <Input id="auth-password" type="password" autoComplete={authMode === "sign-up" ? "new-password" : "current-password"} maxLength={AUTH_LIMITS.password} value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} required />
+                    </div>
+                  )}
+                  {authMode === "sign-up" && (
+                    <div className="form-field">
+                      <Label htmlFor="auth-confirm-password">Confirm password</Label>
+                      <Input id="auth-confirm-password" type="password" autoComplete="new-password" maxLength={AUTH_LIMITS.password} value={authConfirmPassword} onChange={(event) => setAuthConfirmPassword(event.target.value)} required />
+                      <span className="auth-footnote">Use 8+ characters with uppercase, lowercase, a number, and a symbol.</span>
+                    </div>
+                  )}
+                  {authMode === "sign-in" && (
+                    <Button type="button" variant="link" className="auth-inline-link" onClick={() => changeAuthMode("password-reset")}>Forgot password?</Button>
+                  )}
                   {authError && <p className="auth-error" role="alert">{authError}</p>}
+                  {authNotice && <p className="auth-notice" role="status">{authNotice}</p>}
                   <Button type="submit" className="button-glow" disabled={authBusy}>
-                    {authBusy ? "Signing in…" : "Sign in"} <ArrowRight aria-hidden="true" />
+                    {authBusy
+                      ? authMode === "sign-up" ? "Creating account…" : authMode === "password-reset" ? "Sending email…" : "Signing in…"
+                      : authMode === "sign-up" ? "Create account" : authMode === "password-reset" ? "Send reset email" : "Sign in"}
+                    <ArrowRight aria-hidden="true" />
                   </Button>
                 </form>
-                <p className="auth-footnote">Firebase email/password access must be enabled for this project.</p>
+                {authMode === "password-reset" && (
+                  <Button type="button" variant="link" className="auth-inline-link auth-back-link" onClick={() => changeAuthMode("sign-in")}>Back to sign in</Button>
+                )}
               </>
             )}
           </DialogContent>

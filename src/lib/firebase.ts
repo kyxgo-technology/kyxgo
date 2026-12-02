@@ -12,6 +12,9 @@ export const firebaseConfig = {
 };
 
 export async function getFirebaseApp() {
+  if (typeof window === "undefined") {
+    throw new Error("Firebase Authentication is only available in the browser.");
+  }
   const { getApps, initializeApp } = await import("firebase/app");
   const existing = getApps().find((app) => app.name === "[DEFAULT]");
   return existing ?? initializeApp(firebaseConfig);
