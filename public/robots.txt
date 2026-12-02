@@ -17,3 +17,8 @@ Allow: /
 Disallow: /dashboard
 
 Sitemap: https://kyxgo.lovable.app/sitemap.xml
+
+User-agent: *
+Allow: /
+
+Sitemap: https://kyxgo.dpdns.org/sitemap.xml
