@@ -2,14 +2,16 @@ import { createFileRoute } from "@tanstack/react-router";
 import { ArrowRight, BookOpen, ExternalLink, LockKeyhole, MonitorCog, ShieldCheck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { createPageMeta } from "@/lib/seo";
+import { createCanonicalLink, createPageMeta } from "@/lib/seo";
 
 export const Route = createFileRoute("/projects")({
   head: () => ({
     meta: createPageMeta(
       "Projects | Kyxgo Technology",
       "Meet Kyxgo Lite, Aadi Vault, and Kyxgo OS: resource-conscious tools for offline learning, private files, and older PCs.",
+      "/projects",
     ),
+    links: [createCanonicalLink("/projects")],
   }),
   component: Projects,
 });

@@ -13,14 +13,16 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { createPageMeta } from "@/lib/seo";
+import { createCanonicalLink, createPageMeta } from "@/lib/seo";
 
 export const Route = createFileRoute("/services")({
   head: () => ({
     meta: createPageMeta(
       "Services & Technology | Kyxgo Technology",
       "Explore Kyxgo’s Firebase-ready identity setup, edge-hosting approach, low-resource engineering, privacy practices, and security standards.",
+      "/services",
     ),
+    links: [createCanonicalLink("/services")],
   }),
   component: Services,
 });

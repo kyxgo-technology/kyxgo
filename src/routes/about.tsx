@@ -2,14 +2,16 @@ import { createFileRoute } from "@tanstack/react-router";
 import { ArrowRight, Eye, Gauge, HeartHandshake, LockKeyhole, ShieldCheck, WifiOff } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { createPageMeta } from "@/lib/seo";
+import { createCanonicalLink, createPageMeta } from "@/lib/seo";
 
 export const Route = createFileRoute("/about")({
   head: () => ({
     meta: createPageMeta(
       "About | Kyxgo Technology",
       "The story and engineering principles behind Kyxgo Technology, founded by Aditya Rai in India.",
+      "/about",
     ),
+    links: [createCanonicalLink("/about")],
   }),
   component: About,
 });

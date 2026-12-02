@@ -14,14 +14,16 @@ import {
   sanitizeContactText,
   type ContactFields,
 } from "@/lib/contact-validation";
-import { createPageMeta } from "@/lib/seo";
+import { createCanonicalLink, createPageMeta } from "@/lib/seo";
 
 export const Route = createFileRoute("/contact")({
   head: () => ({
     meta: createPageMeta(
       "Contact | Kyxgo Technology",
       "Contact Kyxgo Technology about lightweight software, cybersecurity utilities, and accessible offline-first tools.",
+      "/contact",
     ),
+    links: [createCanonicalLink("/contact")],
   }),
   component: Contact,
 });

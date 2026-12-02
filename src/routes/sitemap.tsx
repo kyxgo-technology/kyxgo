@@ -2,14 +2,16 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowUpRight, FileCode2, FileText, LockKeyhole, ShieldCheck } from "lucide-react";
 
 import { useSiteActions } from "@/components/site-shell";
-import { createPageMeta } from "@/lib/seo";
+import { createCanonicalLink, createPageMeta } from "@/lib/seo";
 
 export const Route = createFileRoute("/sitemap")({
   head: () => ({
     meta: createPageMeta(
       "Sitemap | Kyxgo Technology",
       "Browse the Kyxgo Technology pages, products, privacy information, security practices, and public crawler files.",
+      "/sitemap",
     ),
+    links: [createCanonicalLink("/sitemap")],
   }),
   component: Sitemap,
 });
