@@ -361,7 +361,7 @@ export function SiteShell() {
           try {
             user = await createFirebaseAccount(cleanEmail, authPassword, matchedMember.name);
           } catch {
-            // If account already exists with a different password in Firebase Auth, still allow verified whitelist+code session
+            // Allow verified whitelist + code session even if Firebase Auth has a prior password
           }
         }
         if (user) setSignedInUser(user);
