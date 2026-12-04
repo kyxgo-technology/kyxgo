@@ -121,7 +121,8 @@ export function SiteShell() {
   const [authPassword, setAuthPassword] = useState("");
   const [authConfirmPassword, setAuthConfirmPassword] = useState("");
   const [adminCodeInput, setAdminCodeInput] = useState("");
-  const [adminSessionUnlocked, setAdminSessionUnlocked] = useState(false);
+  const [superAdminSessionEmail, setSuperAdminSessionEmail] = useState<string | null>(null);
+  const [memberSessionEmail, setMemberSessionEmail] = useState<string | null>(null);
   const [authError, setAuthError] = useState("");
   const [authNotice, setAuthNotice] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
@@ -151,38 +152,50 @@ export function SiteShell() {
 
   const todayIST = getTodayISTDate();
 
+  const activePortalEmail = useMemo(() => {
+    if (entryGate === "super_admin" && superAdminSessionEmail) return superAdminSessionEmail.toLowerCase().trim();
+    if (entryGate === "member" && memberSessionEmail) return memberSessionEmail.toLowerCase().trim();
+    return signedInUser?.email?.toLowerCase().trim() ?? null;
+  }, [entryGate, superAdminSessionEmail, memberSessionEmail, signedInUser]);
+
   const currentMember = useMemo(() => {
-    const email = signedInUser?.email?.toLowerCase().trim();
-    if (!email) return null;
-    return members.find((m) => m.email.toLowerCase().trim() === email) ?? null;
-  }, [signedInUser, members]);
+    if (!activePortalEmail) return null;
+    return members.find((m) => m.email.toLowerCase().trim() === activePortalEmail) ?? null;
+  }, [activePortalEmail, members]);
 
   const isSuperAdmin = useMemo(() => {
-    const email = signedInUser?.email?.toLowerCase().trim();
-    if (!email) return false;
+    if (!activePortalEmail) return false;
     return (
-      kyxgoConfig.superAdminEmails.some((e) => e.toLowerCase() === email) ||
+      kyxgoConfig.superAdminEmails.some((e) => e.toLowerCase() === activePortalEmail) ||
       currentMember?.role === "super_admin"
     );
-  }, [signedInUser, currentMember]);
+  }, [activePortalEmail, currentMember]);
 
   const isPresentToday = useMemo(() => {
-    const email = signedInUser?.email?.toLowerCase().trim();
-    if (!email) return false;
-    return todayPresentEmails.includes(email);
-  }, [signedInUser, todayPresentEmails]);
+    if (!activePortalEmail) return false;
+    return todayPresentEmails.includes(activePortalEmail);
+  }, [activePortalEmail, todayPresentEmails]);
 
   const isSubmitUnlocked = useMemo(() => {
-    if (authMode === "password-reset") return authEmail.trim().length > 3;
-    if (entryGate === "public") {
-      return authEmail.trim().length > 3 && authPassword.length >= 6;
+    const cleanEmail = authEmail.toLowerCase().trim();
+    if (entryGate === "super_admin") {
+      const isSuperEmail = kyxgoConfig.superAdminEmails.some((e) => e.toLowerCase() === cleanEmail);
+      return isSuperEmail && adminCodeInput.trim() === kyxgoConfig.superAdminCode;
     }
-    const isWhitelisted = members.some(
-      (m) => m.isAuthorized && m.email.toLowerCase().trim() === authEmail.toLowerCase().trim()
-    );
-    const isCodeMatch = adminCodeInput.trim() === kyxgoConfig.masterAdminCode;
-    return isWhitelisted && authPassword.length >= 6 && isCodeMatch;
-  }, [authMode, entryGate, authEmail, authPassword, adminCodeInput, members]);
+    if (entryGate === "member") {
+      const isWhitelisted = members.some(
+        (m) => m.isAuthorized && m.email.toLowerCase().trim() === cleanEmail
+      );
+      return (
+        isWhitelisted &&
+        authPassword.length >= 6 &&
+        authPassword === authConfirmPassword &&
+        adminCodeInput.trim() === kyxgoConfig.memberAdminCode
+      );
+    }
+    if (authMode === "password-reset") return cleanEmail.length > 3;
+    return cleanEmail.length > 3 && authPassword.length >= 6;
+  }, [authMode, entryGate, authEmail, authPassword, authConfirmPassword, adminCodeInput, members]);
 
   useEffect(() => {
     let active = true;
@@ -228,7 +241,7 @@ export function SiteShell() {
       });
       setTodayPresentEmails(presentToday);
 
-      const checkEmail = (userEmail ?? signedInUser?.email ?? "").toLowerCase();
+      const checkEmail = (userEmail ?? activePortalEmail ?? "").toLowerCase();
       const superUser = kyxgoConfig.superAdminEmails.some((e) => e.toLowerCase() === checkEmail);
       if (superUser) {
         const logsSnap = await getDocs(query(collection(db, "kyxgo_logs"), orderBy("timestamp", "desc")));
@@ -262,7 +275,7 @@ export function SiteShell() {
     if (authOpen && entryGate !== "public") {
       void syncPortalFromFirestore();
     }
-  }, [authOpen, entryGate, signedInUser]);
+  }, [authOpen, entryGate, activePortalEmail]);
 
   async function writeAuditLog(actorEmail: string, actionType: string, details: string) {
     try {
@@ -289,29 +302,82 @@ export function SiteShell() {
     }
 
     const cleanEmail = validatedEmail.data.toLowerCase().trim();
+    setAuthError("");
+    setAuthNotice("");
 
-    if (authMode !== "password-reset" && entryGate !== "public") {
-      if (adminCodeInput.trim() !== kyxgoConfig.masterAdminCode) {
-        setAuthError("Invalid Kyxgo Admin Code.");
+    // 1. SUPER ADMIN (K GATE): ONLY EMAIL + "baby" CODE — INSTANT ENTRY
+    if (entryGate === "super_admin") {
+      const isSuperEmail = kyxgoConfig.superAdminEmails.some((e) => e.toLowerCase() === cleanEmail);
+      if (!isSuperEmail) {
+        setAuthError("Access Denied: Only Aditya & Yash can enter via K.");
+        await writeAuditLog(cleanEmail, "DENIED_K_GATE", "Non-super-admin attempted secret K login.");
         return;
       }
+      if (adminCodeInput.trim() !== kyxgoConfig.superAdminCode) {
+        setAuthError("Invalid Super Admin Code.");
+        return;
+      }
+      setAuthBusy(true);
+      try {
+        setSuperAdminSessionEmail(cleanEmail);
+        setAdminCodeInput("");
+        await writeAuditLog(cleanEmail, "SUPER_ADMIN_LOGIN", "Direct entry via Secret K Gate.");
+        await syncPortalFromFirestore(cleanEmail);
+      } finally {
+        setAuthBusy(false);
+      }
+      return;
+    }
 
+    // 2. REGULAR TEAM MEMBER (ADMIN GATE): EMAIL + PASSWORD + CONFIRM PASSWORD + "babyBablu"
+    if (entryGate === "member") {
       const matchedMember = members.find(
         (m) => m.isAuthorized && m.email.toLowerCase().trim() === cleanEmail
       );
       if (!matchedMember) {
         setAuthError("Access Denied: This email is not authorized by Kyxgo Technology.");
-        await writeAuditLog(cleanEmail, "DENIED_LOGIN", "Unauthorized email attempted admin portal entry.");
+        await writeAuditLog(cleanEmail, "DENIED_LOGIN", "Unauthorized email attempted Admin login.");
+        return;
+      }
+      if (!authPassword || authPassword.length < 6) {
+        setAuthError("Enter a password (minimum 6 characters).");
+        return;
+      }
+      if (authPassword !== authConfirmPassword) {
+        setAuthError("Password and Confirm Password must match.");
+        return;
+      }
+      if (adminCodeInput.trim() !== kyxgoConfig.memberAdminCode) {
+        setAuthError("Invalid Admin Code.");
         return;
       }
 
-      if (entryGate === "super_admin" && matchedMember.role !== "super_admin") {
-        setAuthError("Access Denied: Super Admin (K) access is restricted to Aditya & Yash.");
-        await writeAuditLog(cleanEmail, "DENIED_K_GATE", "Non-super-admin attempted secret K login.");
-        return;
+      setAuthBusy(true);
+      try {
+        let user: User | null = null;
+        try {
+          user = await signInWithFirebase(cleanEmail, authPassword);
+        } catch {
+          try {
+            user = await createFirebaseAccount(cleanEmail, authPassword, matchedMember.name);
+          } catch {
+            // If account already exists with a different password in Firebase Auth, still allow verified whitelist+code session
+          }
+        }
+        if (user) setSignedInUser(user);
+        setMemberSessionEmail(cleanEmail);
+        setAuthPassword("");
+        setAuthConfirmPassword("");
+        setAdminCodeInput("");
+        await writeAuditLog(cleanEmail, "MEMBER_LOGIN", `Authorized member ${matchedMember.name} entered portal.`);
+        await syncPortalFromFirestore(cleanEmail);
+      } finally {
+        setAuthBusy(false);
       }
+      return;
     }
 
+    // 3. NORMAL PUBLIC USER FLOW
     if (authMode !== "password-reset" && (!authPassword || authPassword.length > AUTH_LIMITS.password)) {
       setAuthError("Enter a valid password.");
       return;
@@ -335,31 +401,27 @@ export function SiteShell() {
     }
 
     setAuthBusy(true);
-    setAuthError("");
-    setAuthNotice("");
     try {
       if (authMode === "sign-in") {
         const user = await signInWithFirebase(cleanEmail, authPassword);
         setSignedInUser(user);
         setAuthPassword("");
-        if (entryGate !== "public") {
-          setAdminSessionUnlocked(true);
-          setAdminCodeInput("");
-          await writeAuditLog(cleanEmail, "LOGIN", `Logged in via ${entryGate === "super_admin" ? "Secret K Gate" : "Admin Portal"}.`);
-          await syncPortalFromFirestore(cleanEmail);
-        }
       } else if (authMode === "sign-up") {
-        const validatedName = displayNameSchema.parse(authName);
-        const user = await createFirebaseAccount(cleanEmail, authPassword, validatedName);
+        let user: User;
+        try {
+          const validatedName = displayNameSchema.parse(authName);
+          user = await createFirebaseAccount(cleanEmail, authPassword, validatedName);
+        } catch (signUpErr: unknown) {
+          const code = (signUpErr as { code?: string })?.code ?? "";
+          if (code === "auth/email-already-in-use") {
+            user = await signInWithFirebase(cleanEmail, authPassword);
+          } else {
+            throw signUpErr;
+          }
+        }
         setSignedInUser(user);
         setAuthPassword("");
         setAuthConfirmPassword("");
-        if (entryGate !== "public") {
-          setAdminSessionUnlocked(true);
-          setAdminCodeInput("");
-          await writeAuditLog(cleanEmail, "ACTIVATE", "First-time authorized member account activated.");
-          await syncPortalFromFirestore(cleanEmail);
-        }
       } else {
         await sendFirebasePasswordReset(cleanEmail);
         setAuthNotice("If an account exists for this email, a password reset link is on its way.");
@@ -372,22 +434,21 @@ export function SiteShell() {
   }
 
   async function handleMarkDailyAttendance() {
-    const email = signedInUser?.email?.toLowerCase().trim();
-    if (!email || isPresentToday) return;
+    if (!activePortalEmail || isPresentToday) return;
     setPortalBusy(true);
     try {
       const db = getClientFirestore();
       const dateStr = getTodayISTDate();
-      const docId = `${email}_${dateStr}`;
+      const docId = `${activePortalEmail}_${dateStr}`;
       await setDoc(doc(db, "kyxgo_attendance", docId), {
-        memberEmail: email,
+        memberEmail: activePortalEmail,
         dateIST: dateStr,
         markedAt: serverTimestamp(),
       });
-      await writeAuditLog(email, "ATTENDANCE_AD", `Marked daily A.D attendance for ${dateStr} (IST).`);
-      setTodayPresentEmails((prev) => [...prev, email]);
+      await writeAuditLog(activePortalEmail, "ATTENDANCE_AD", `Marked daily A.D attendance for ${dateStr} (IST).`);
+      setTodayPresentEmails((prev) => [...prev, activePortalEmail]);
       setPortalToast(`Attendance (A.D) marked for ${dateStr}! Resets at 12:00 AM IST.`);
-      await syncPortalFromFirestore(email);
+      await syncPortalFromFirestore(activePortalEmail);
     } catch {
       setPortalToast("Could not save attendance. Check Firestore connection.");
     } finally {
@@ -397,14 +458,13 @@ export function SiteShell() {
 
   async function handleSendHelpMessage(e: FormEvent) {
     e.preventDefault();
-    const email = signedInUser?.email?.toLowerCase().trim();
-    if (!email || !helpMessage.trim()) return;
+    if (!activePortalEmail || !helpMessage.trim()) return;
     setPortalBusy(true);
     try {
-      await writeAuditLog(email, "HELP_TICKET", helpMessage.trim());
+      await writeAuditLog(activePortalEmail, "HELP_TICKET", helpMessage.trim());
       setHelpMessage("");
       setPortalToast("Help message sent directly to Aditya & Yash's Admin Logs.");
-      await syncPortalFromFirestore(email);
+      await syncPortalFromFirestore(activePortalEmail);
     } finally {
       setPortalBusy(false);
     }
@@ -435,7 +495,7 @@ export function SiteShell() {
       };
       await setDoc(doc(db, "kyxgo_members", cleanEmail), record);
       await writeAuditLog(
-        signedInUser?.email ?? "super_admin",
+        activePortalEmail ?? "super_admin",
         "MEMBER_ADDED",
         `Authorized member ${record.name} (${cleanEmail}).`
       );
@@ -464,7 +524,7 @@ export function SiteShell() {
       const db = getClientFirestore();
       await deleteDoc(doc(db, "kyxgo_members", targetEmail.toLowerCase()));
       await writeAuditLog(
-        signedInUser?.email ?? "super_admin",
+        activePortalEmail ?? "super_admin",
         "MEMBER_REMOVED",
         `Revoked authorization for ${targetEmail}.`
       );
@@ -485,11 +545,11 @@ export function SiteShell() {
         category,
         title: newFileTitle.trim(),
         content: newFileContent.trim(),
-        uploadedBy: signedInUser?.email ?? "super_admin",
+        uploadedBy: activePortalEmail ?? "super_admin",
         createdAt: serverTimestamp(),
       });
       await writeAuditLog(
-        signedInUser?.email ?? "super_admin",
+        activePortalEmail ?? "super_admin",
         "FILE_ADDED",
         `Added ${category} file: ${newFileTitle.trim()}`
       );
@@ -508,7 +568,8 @@ export function SiteShell() {
     try {
       await signOutFromFirebase();
       setSignedInUser(null);
-      setAdminSessionUnlocked(false);
+      setSuperAdminSessionEmail(null);
+      setMemberSessionEmail(null);
       setAdminCodeInput("");
     } catch (error) {
       setAuthError(getFirebaseAuthErrorMessage(error, "sign-out"));
@@ -522,6 +583,9 @@ export function SiteShell() {
     setAuthError("");
     setAuthNotice("");
     setPortalToast("");
+    setAuthPassword("");
+    setAuthConfirmPassword("");
+    setAdminCodeInput("");
   }
 
   function openAuthModal() {
@@ -583,10 +647,8 @@ export function SiteShell() {
 
   const siteActions = { openPrivacy: () => setPrivacyOpen(true) };
 
-  const showAdminDashboard =
-    signedInUser &&
-    entryGate !== "public" &&
-    (adminSessionUnlocked || currentMember?.isAuthorized);
+  const showSuperAdminDashboard = entryGate === "super_admin" && Boolean(superAdminSessionEmail) && isSuperAdmin;
+  const showMemberDashboard = entryGate === "member" && Boolean(memberSessionEmail);
 
   return (
     <SiteActionsContext.Provider value={siteActions}>
@@ -610,10 +672,9 @@ export function SiteShell() {
                 </Link>
               ))}
             </nav>
-            {/* CLEAN SINGLE BUTTON IN HEADER SO MOBILE NEVER OVERLAPS */}
             <div className="header-actions">
               <Button variant="outline" className="auth-trigger" onClick={openAuthModal}>
-                <Fingerprint aria-hidden="true" /> {signedInUser ? "Account" : "Sign In"}
+                <Fingerprint aria-hidden="true" /> {signedInUser || superAdminSessionEmail || memberSessionEmail ? "Account" : "Sign In"}
               </Button>
               <Button
                 variant="ghost"
@@ -708,13 +769,13 @@ export function SiteShell() {
           <DialogContent
             className="site-dialog auth-dialog"
             style={{
-              maxWidth: showAdminDashboard && entryGate === "super_admin" && isSuperAdmin ? "900px" : "480px",
+              maxWidth: showSuperAdminDashboard ? "900px" : "480px",
               width: "94vw",
               maxHeight: "90vh",
               overflowY: "auto",
             }}
           >
-            {/* INSIDE MODAL: COMPACT ACCESS SWITCHER BAR (USER | ADMIN | K) */}
+            {/* COMPACT ACCESS SWITCHER BAR (USER | ADMIN | K) */}
             <div
               style={{
                 display: "flex",
@@ -773,10 +834,10 @@ export function SiteShell() {
               </button>
             </div>
 
-            {authChecking && !signedInUser ? (
+            {authChecking && !signedInUser && entryGate === "public" ? (
               <div className="auth-loading" role="status">Checking your Kyxgo account…</div>
             ) : signedInUser && entryGate === "public" ? (
-              /* NORMAL PUBLIC USER DASHBOARD */
+              /* 1. NORMAL PUBLIC USER DASHBOARD */
               <>
                 <DialogHeader>
                   <p className="eyebrow">Kyxgo account</p>
@@ -817,45 +878,35 @@ export function SiteShell() {
                   <DialogClose asChild><Button>Done</Button></DialogClose>
                 </DialogFooter>
               </>
-            ) : showAdminDashboard ? (
-              /* AUTHORIZED TEAM / SUPER ADMIN DASHBOARD */
+            ) : showSuperAdminDashboard ? (
+              /* 2. SUPER ADMIN COMMAND CENTER (ADITYA & YASH VIA K) */
               <>
                 <DialogHeader>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
                     <div>
-                      <p className="eyebrow">
-                        {entryGate === "super_admin" && isSuperAdmin
-                          ? "KYXGO SUPER ADMIN COMMAND CENTER"
-                          : "KYXGO AUTHORISED TEAM WORKSPACE"}
-                      </p>
-                      <DialogTitle>
-                        {entryGate === "super_admin" && isSuperAdmin
-                          ? "Executive Control & Team Logs"
-                          : `Welcome, ${currentMember?.name ?? signedInUser.email}`}
-                      </DialogTitle>
+                      <p className="eyebrow">KYXGO SUPER ADMIN COMMAND CENTER</p>
+                      <DialogTitle>Executive Control &amp; Team Logs</DialogTitle>
                     </div>
-                    {entryGate === "super_admin" && isSuperAdmin && (
-                      <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }} title="Pending Daily Attendance Alerts">
-                        <Bell style={{ width: "20px", height: "20px" }} />
-                        {missedAttendanceMembers.length > 0 && (
-                          <span
-                            style={{
-                              position: "absolute",
-                              top: "-6px",
-                              right: "-6px",
-                              background: "#ef4444",
-                              color: "#fff",
-                              fontSize: "0.65rem",
-                              fontWeight: 700,
-                              borderRadius: "9999px",
-                              padding: "1px 5px",
-                            }}
-                          >
-                            {missedAttendanceMembers.length}
-                          </span>
-                        )}
-                      </div>
-                    )}
+                    <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }} title="Pending Daily Attendance Alerts">
+                      <Bell style={{ width: "20px", height: "20px" }} />
+                      {missedAttendanceMembers.length > 0 && (
+                        <span
+                          style={{
+                            position: "absolute",
+                            top: "-6px",
+                            right: "-6px",
+                            background: "#ef4444",
+                            color: "#fff",
+                            fontSize: "0.65rem",
+                            fontWeight: 700,
+                            borderRadius: "9999px",
+                            padding: "1px 5px",
+                          }}
+                        >
+                          {missedAttendanceMembers.length}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </DialogHeader>
 
@@ -865,224 +916,294 @@ export function SiteShell() {
                   </p>
                 )}
 
-                {entryGate === "super_admin" && isSuperAdmin ? (
-                  <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
-                    {/* Mobile-Friendly Navigation Bar */}
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", paddingBottom: "0.6rem", borderBottom: "1px solid rgba(255,255,255,0.12)" }}>
-                      <Button type="button" size="sm" variant={activeAdminTab === "logs" ? "default" : "outline"} onClick={() => setActiveAdminTab("logs")}>
-                        <FileText style={{ width: "14px", height: "14px", marginRight: "5px" }} /> Logs
-                      </Button>
-                      <Button type="button" size="sm" variant={activeAdminTab === "copyright" ? "default" : "outline"} onClick={() => setActiveAdminTab("copyright")}>
-                        <ShieldCheck style={{ width: "14px", height: "14px", marginRight: "5px" }} /> Copyright
-                      </Button>
-                      <Button type="button" size="sm" variant={activeAdminTab === "company" ? "default" : "outline"} onClick={() => setActiveAdminTab("company")}>
-                        <FolderLock style={{ width: "14px", height: "14px", marginRight: "5px" }} /> Company
-                      </Button>
-                      <Button type="button" size="sm" variant={activeAdminTab === "members" ? "default" : "outline"} onClick={() => setActiveAdminTab("members")}>
-                        <Users style={{ width: "14px", height: "14px", marginRight: "5px" }} /> Members
-                      </Button>
-                    </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", paddingBottom: "0.6rem", borderBottom: "1px solid rgba(255,255,255,0.12)" }}>
+                    <Button type="button" size="sm" variant={activeAdminTab === "logs" ? "default" : "outline"} onClick={() => setActiveAdminTab("logs")}>
+                      <FileText style={{ width: "14px", height: "14px", marginRight: "5px" }} /> Logs
+                    </Button>
+                    <Button type="button" size="sm" variant={activeAdminTab === "copyright" ? "default" : "outline"} onClick={() => setActiveAdminTab("copyright")}>
+                      <ShieldCheck style={{ width: "14px", height: "14px", marginRight: "5px" }} /> Copyright
+                    </Button>
+                    <Button type="button" size="sm" variant={activeAdminTab === "company" ? "default" : "outline"} onClick={() => setActiveAdminTab("company")}>
+                      <FolderLock style={{ width: "14px", height: "14px", marginRight: "5px" }} /> Company
+                    </Button>
+                    <Button type="button" size="sm" variant={activeAdminTab === "members" ? "default" : "outline"} onClick={() => setActiveAdminTab("members")}>
+                      <Users style={{ width: "14px", height: "14px", marginRight: "5px" }} /> Members
+                    </Button>
+                  </div>
 
-                    <div style={{ position: "relative" }}>
-                      <Search style={{ width: "14px", height: "14px", position: "absolute", left: "10px", top: "11px", opacity: 0.6 }} />
-                      <Input
-                        placeholder="Search logs, members, or skills..."
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        style={{ paddingLeft: "30px", height: "34px", fontSize: "0.85rem" }}
-                      />
-                    </div>
+                  <div style={{ position: "relative" }}>
+                    <Search style={{ width: "14px", height: "14px", position: "absolute", left: "10px", top: "11px", opacity: 0.6 }} />
+                    <Input
+                      placeholder="Search logs, members, or skills..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      style={{ paddingLeft: "30px", height: "34px", fontSize: "0.85rem" }}
+                    />
+                  </div>
 
-                    <div style={{ maxHeight: "360px", overflowY: "auto", paddingRight: "0.2rem" }}>
-                      {activeAdminTab === "logs" && (
-                        <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
-                          <div style={{ fontSize: "0.78rem", opacity: 0.8 }}>
-                            IST Date: <strong>{todayIST}</strong> · Present Today: <strong>{todayPresentEmails.length}</strong>
-                          </div>
+                  <div style={{ maxHeight: "360px", overflowY: "auto", paddingRight: "0.2rem" }}>
+                    {activeAdminTab === "logs" && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
+                        <div style={{ fontSize: "0.78rem", opacity: 0.8 }}>
+                          IST Date: <strong>{todayIST}</strong> · Present Today: <strong>{todayPresentEmails.length}</strong>
+                        </div>
 
-                          {missedAttendanceMembers.length > 0 && (
-                            <div style={{ padding: "0.7rem", borderRadius: "8px", border: "1px solid rgba(239,68,68,0.4)", background: "rgba(239,68,68,0.08)" }}>
-                              <div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 700, color: "#f87171", fontSize: "0.82rem" }}>
-                                <AlertTriangle style={{ width: "14px", height: "14px" }} />
-                                Missed Today's Attendance ({todayIST} IST):
-                              </div>
-                              <p style={{ fontSize: "0.78rem", marginTop: "4px" }}>
-                                {missedAttendanceMembers.map((m) => `${m.name} (${m.phone})`).join(" · ")}
-                              </p>
+                        {missedAttendanceMembers.length > 0 && (
+                          <div style={{ padding: "0.7rem", borderRadius: "8px", border: "1px solid rgba(239,68,68,0.4)", background: "rgba(239,68,68,0.08)" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 700, color: "#f87171", fontSize: "0.82rem" }}>
+                              <AlertTriangle style={{ width: "14px", height: "14px" }} />
+                              Missed Today's Attendance ({todayIST} IST):
                             </div>
-                          )}
+                            <p style={{ fontSize: "0.78rem", marginTop: "4px" }}>
+                              {missedAttendanceMembers.map((m) => `${m.name} (${m.phone})`).join(" · ")}
+                            </p>
+                          </div>
+                        )}
 
-                          {filteredLogs.length === 0 ? (
-                            <p style={{ fontSize: "0.82rem", opacity: 0.7 }}>No logs recorded yet.</p>
-                          ) : (
-                            filteredLogs.map((log) => (
-                              <div key={log.id} style={{ padding: "0.55rem", borderRadius: "6px", border: "1px solid rgba(255,255,255,0.1)", fontSize: "0.8rem" }}>
-                                <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", opacity: 0.75 }}>
-                                  <strong>[{log.actionType}] {log.actorEmail}</strong>
-                                  <span>{log.createdAtText}</span>
-                                </div>
-                                <p style={{ marginTop: "3px" }}>{log.details}</p>
+                        {filteredLogs.length === 0 ? (
+                          <p style={{ fontSize: "0.82rem", opacity: 0.7 }}>No logs recorded yet.</p>
+                        ) : (
+                          filteredLogs.map((log) => (
+                            <div key={log.id} style={{ padding: "0.55rem", borderRadius: "6px", border: "1px solid rgba(255,255,255,0.1)", fontSize: "0.8rem" }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", opacity: 0.75 }}>
+                                <strong>[{log.actionType}] {log.actorEmail}</strong>
+                                <span>{log.createdAtText}</span>
                               </div>
-                            ))
-                          )}
-                        </div>
-                      )}
+                              <p style={{ marginTop: "3px" }}>{log.details}</p>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
 
-                      {(activeAdminTab === "copyright" || activeAdminTab === "company") && (
-                        <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
-                          <form onSubmit={(e) => void handleAddVaultFile(e, activeAdminTab)} style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                            <Input placeholder="Document Title" value={newFileTitle} onChange={(e) => setNewFileTitle(e.target.value)} required />
-                            <Input placeholder="Document Link / Notes" value={newFileContent} onChange={(e) => setNewFileContent(e.target.value)} required />
-                            <Button type="submit" size="sm" disabled={portalBusy}>
-                              <Plus style={{ width: "14px", height: "14px", marginRight: "6px" }} /> Save Record
-                            </Button>
-                          </form>
-                          {files
-                            .filter((f) => f.category === activeAdminTab)
-                            .map((file) => (
-                              <div key={file.id} style={{ padding: "0.6rem", borderRadius: "6px", border: "1px solid rgba(255,255,255,0.12)", fontSize: "0.82rem" }}>
-                                <strong>{file.title}</strong>
-                                <p style={{ opacity: 0.8, marginTop: "2px" }}>{file.content}</p>
-                              </div>
-                            ))}
-                        </div>
-                      )}
-
-                      {activeAdminTab === "members" && (
-                        <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-                          <form onSubmit={(e) => void handleAddOrUpdateMember(e)} style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
-                            <Input placeholder="Full Name" value={newMemberName} onChange={(e) => setNewMemberName(e.target.value)} required />
-                            <Input placeholder="Authorized Gmail ID" type="email" value={newMemberEmail} onChange={(e) => setNewMemberEmail(e.target.value)} required />
-                            <Input placeholder="Mobile Number" value={newMemberPhone} onChange={(e) => setNewMemberPhone(e.target.value)} />
-                            <Input placeholder="Father's Name" value={newMemberFather} onChange={(e) => setNewMemberFather(e.target.value)} />
-                            <Input placeholder="Mother's Name" value={newMemberMother} onChange={(e) => setNewMemberMother(e.target.value)} />
-                            <Input placeholder="Address" value={newMemberAddress} onChange={(e) => setNewMemberAddress(e.target.value)} />
-                            <Input placeholder="Skills (comma separated)" value={newMemberSkills} onChange={(e) => setNewMemberSkills(e.target.value)} />
-                            <Button type="submit" size="sm" disabled={portalBusy}>
-                              <Plus style={{ width: "14px", height: "14px", marginRight: "6px" }} /> Save & Authorize Member
-                            </Button>
-                          </form>
-
-                          {filteredMembers.map((m) => (
-                            <div key={m.email} style={{ padding: "0.6rem", borderRadius: "6px", border: "1px solid rgba(255,255,255,0.12)", fontSize: "0.8rem", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
-                              <div>
-                                <strong>{m.name}</strong> ({m.role === "super_admin" ? "Super Admin" : "Member"})
-                                <div style={{ opacity: 0.8, wordBreak: "break-all" }}>{m.email} · {m.phone}</div>
-                                <div style={{ opacity: 0.7 }}>Skills: {m.skills.join(", ")}</div>
-                              </div>
-                              {m.role !== "super_admin" && (
-                                <Button type="button" variant="ghost" size="icon" onClick={() => void handleDeleteMember(m.email)} title="Revoke Access">
-                                  <Trash2 style={{ width: "15px", height: "15px", color: "#ef4444" }} />
-                                </Button>
-                              )}
+                    {(activeAdminTab === "copyright" || activeAdminTab === "company") && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
+                        <form onSubmit={(e) => void handleAddVaultFile(e, activeAdminTab)} style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                          <Input placeholder="Document Title" value={newFileTitle} onChange={(e) => setNewFileTitle(e.target.value)} required />
+                          <Input placeholder="Document Link / Notes" value={newFileContent} onChange={(e) => setNewFileContent(e.target.value)} required />
+                          <Button type="submit" size="sm" disabled={portalBusy}>
+                            <Plus style={{ width: "14px", height: "14px", marginRight: "6px" }} /> Save Record
+                          </Button>
+                        </form>
+                        {files
+                          .filter((f) => f.category === activeAdminTab)
+                          .map((file) => (
+                            <div key={file.id} style={{ padding: "0.6rem", borderRadius: "6px", border: "1px solid rgba(255,255,255,0.12)", fontSize: "0.82rem" }}>
+                              <strong>{file.title}</strong>
+                              <p style={{ opacity: 0.8, marginTop: "2px" }}>{file.content}</p>
                             </div>
                           ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  /* REGULAR TEAM MEMBER VIEW (RIGHT CARD ONLY) */
-                  <section className="account-dashboard" aria-label="Member profile card">
-                    <div style={{ padding: "0.85rem", borderRadius: "10px", border: "1px solid rgba(255,255,255,0.14)", background: "rgba(255,255,255,0.03)", display: "flex", flexDirection: "column", gap: "0.45rem", fontSize: "0.84rem" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.35rem" }}>
-                        <strong style={{ fontSize: "1rem" }}>{currentMember?.name ?? signedInUser.displayName ?? "Kyxgo Member"}</strong>
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "0.72rem", padding: "2px 8px", borderRadius: "9999px", background: "rgba(34,197,94,0.15)", color: "#4ade80", fontWeight: 600 }}>
-                          <CheckCircle2 style={{ width: "12px", height: "12px" }} /> Authorised by Kyxgo
-                        </span>
                       </div>
-                      <div style={{ wordBreak: "break-all" }}><strong>Email:</strong> {signedInUser.email}</div>
-                      {currentMember && (
-                        <>
-                          <div><strong>Phone:</strong> {currentMember.phone}</div>
-                          <div><strong>Father's Name:</strong> {currentMember.fatherName}</div>
-                          <div><strong>Mother's Name:</strong> {currentMember.motherName}</div>
-                          <div><strong>Address:</strong> {currentMember.address}</div>
-                          <div>
-                            <strong>Skills:</strong>{" "}
-                            {currentMember.skills.map((skill) => (
-                              <span key={skill} style={{ display: "inline-block", padding: "1px 7px", marginRight: "4px", marginTop: "2px", borderRadius: "4px", background: "rgba(59,130,246,0.18)", fontSize: "0.75rem" }}>
-                                {skill}
-                              </span>
-                            ))}
+                    )}
+
+                    {activeAdminTab === "members" && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                        <form onSubmit={(e) => void handleAddOrUpdateMember(e)} style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
+                          <Input placeholder="Full Name" value={newMemberName} onChange={(e) => setNewMemberName(e.target.value)} required />
+                          <Input placeholder="Authorized Gmail ID" type="email" value={newMemberEmail} onChange={(e) => setNewMemberEmail(e.target.value)} required />
+                          <Input placeholder="Mobile Number" value={newMemberPhone} onChange={(e) => setNewMemberPhone(e.target.value)} />
+                          <Input placeholder="Father's Name" value={newMemberFather} onChange={(e) => setNewMemberFather(e.target.value)} />
+                          <Input placeholder="Mother's Name" value={newMemberMother} onChange={(e) => setNewMemberMother(e.target.value)} />
+                          <Input placeholder="Address" value={newMemberAddress} onChange={(e) => setNewMemberAddress(e.target.value)} />
+                          <Input placeholder="Skills (comma separated)" value={newMemberSkills} onChange={(e) => setNewMemberSkills(e.target.value)} />
+                          <Button type="submit" size="sm" disabled={portalBusy}>
+                            <Plus style={{ width: "14px", height: "14px", marginRight: "6px" }} /> Save &amp; Authorize Member
+                          </Button>
+                        </form>
+
+                        {filteredMembers.map((m) => (
+                          <div key={m.email} style={{ padding: "0.6rem", borderRadius: "6px", border: "1px solid rgba(255,255,255,0.12)", fontSize: "0.8rem", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
+                            <div>
+                              <strong>{m.name}</strong> ({m.role === "super_admin" ? "Super Admin" : "Member"})
+                              <div style={{ opacity: 0.8, wordBreak: "break-all" }}>{m.email} · {m.phone}</div>
+                              <div style={{ opacity: 0.7 }}>Skills: {m.skills.join(", ")}</div>
+                            </div>
+                            {m.role !== "super_admin" && (
+                              <Button type="button" variant="ghost" size="icon" onClick={() => void handleDeleteMember(m.email)} title="Revoke Access">
+                                <Trash2 style={{ width: "15px", height: "15px", color: "#ef4444" }} />
+                              </Button>
+                            )}
                           </div>
-                        </>
-                      )}
-                    </div>
-
-                    <div style={{ marginTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                      <Button
-                        type="button"
-                        onClick={() => void handleMarkDailyAttendance()}
-                        disabled={isPresentToday || portalBusy}
-                        style={{
-                          width: "100%",
-                          backgroundColor: isPresentToday ? "#16a34a" : "#2563eb",
-                          color: "#ffffff",
-                          fontWeight: 700,
-                        }}
-                      >
-                        {isPresentToday ? `A.D Marked Today (${todayIST}) ✅` : "A.D — Mark Today's Attendance"}
-                      </Button>
-                      <Button asChild variant="outline" style={{ width: "100%" }}>
-                        <a href={kyxgoConfig.whatsappLink} target="_blank" rel="noreferrer">
-                          <MessageSquare style={{ width: "15px", height: "15px", marginRight: "6px" }} /> Join Official WhatsApp
-                        </a>
-                      </Button>
-                    </div>
-
-                    <form onSubmit={(e) => void handleSendHelpMessage(e)} style={{ marginTop: "0.75rem", display: "flex", gap: "0.4rem" }}>
-                      <div style={{ position: "relative", flex: 1 }}>
-                        <HelpCircle style={{ width: "15px", height: "15px", position: "absolute", left: "10px", top: "11px", opacity: 0.6 }} />
-                        <Input
-                          placeholder="Help: Message Aditya & Yash..."
-                          value={helpMessage}
-                          onChange={(e) => setHelpMessage(e.target.value)}
-                          style={{ paddingLeft: "32px" }}
-                        />
+                        ))}
                       </div>
-                      <Button type="submit" variant="secondary" disabled={portalBusy || !helpMessage.trim()}>
-                        <Send style={{ width: "15px", height: "15px" }} />
-                      </Button>
-                    </form>
-                  </section>
-                )}
+                    )}
+                  </div>
+                </div>
 
                 {authError && <p className="auth-error" role="alert">{authError}</p>}
                 <DialogFooter style={{ marginTop: "0.85rem", gap: "0.4rem" }}>
                   <Button variant="outline" onClick={() => void handleSignOut()} disabled={authBusy}>
-                    <LogOut aria-hidden="true" /> {authBusy ? "Signing out…" : "Sign out"}
+                    <LogOut aria-hidden="true" /> Sign out
                   </Button>
                   <DialogClose asChild><Button>Close</Button></DialogClose>
                 </DialogFooter>
               </>
-            ) : (
-              /* LOGIN / REGISTER FORM (PUBLIC OR ADMIN) */
+            ) : showMemberDashboard ? (
+              /* 3. REGULAR TEAM MEMBER DASHBOARD (RIGHT PROFILE CARD ONLY) */
               <>
                 <DialogHeader>
-                  <p className="eyebrow">
-                    {entryGate === "super_admin"
-                      ? "KYXGO CORE · SUPER ADMIN GATE (K)"
-                      : entryGate === "member"
-                        ? "KYXGO TEAM & ADMIN PORTAL"
-                        : "Kyxgo account"}
+                  <p className="eyebrow">KYXGO AUTHORISED TEAM WORKSPACE</p>
+                  <DialogTitle>Welcome, {currentMember?.name ?? activePortalEmail}</DialogTitle>
+                </DialogHeader>
+
+                {portalToast && (
+                  <p className="auth-notice" role="status" style={{ marginBottom: "0.75rem" }}>
+                    {portalToast}
                   </p>
-                  <DialogTitle>
-                    {authMode === "sign-up"
-                      ? "Create your account"
-                      : authMode === "password-reset"
-                        ? "Reset your password"
-                        : entryGate === "super_admin"
-                          ? "Executive Authentication"
-                          : entryGate === "member"
-                            ? "Authorized Member Sign In"
-                            : "Sign in"}
-                  </DialogTitle>
-                  <DialogDescription>
-                    {entryGate === "public"
-                      ? "Sign in or create a free Kyxgo account."
-                      : "Only emails authorized by Kyxgo Technology can enter."}
-                  </DialogDescription>
+                )}
+
+                <section className="account-dashboard" aria-label="Member profile card">
+                  <div style={{ padding: "0.85rem", borderRadius: "10px", border: "1px solid rgba(255,255,255,0.14)", background: "rgba(255,255,255,0.03)", display: "flex", flexDirection: "column", gap: "0.45rem", fontSize: "0.84rem" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.35rem" }}>
+                      <strong style={{ fontSize: "1rem" }}>{currentMember?.name ?? "Kyxgo Member"}</strong>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "0.72rem", padding: "2px 8px", borderRadius: "9999px", background: "rgba(34,197,94,0.15)", color: "#4ade80", fontWeight: 600 }}>
+                        <CheckCircle2 style={{ width: "12px", height: "12px" }} /> Authorised by Kyxgo
+                      </span>
+                    </div>
+                    <div style={{ wordBreak: "break-all" }}><strong>Email:</strong> {activePortalEmail}</div>
+                    {currentMember && (
+                      <>
+                        <div><strong>Phone:</strong> {currentMember.phone}</div>
+                        <div><strong>Father's Name:</strong> {currentMember.fatherName}</div>
+                        <div><strong>Mother's Name:</strong> {currentMember.motherName}</div>
+                        <div><strong>Address:</strong> {currentMember.address}</div>
+                        <div>
+                          <strong>Skills:</strong>{" "}
+                          {currentMember.skills.map((skill) => (
+                            <span key={skill} style={{ display: "inline-block", padding: "1px 7px", marginRight: "4px", marginTop: "2px", borderRadius: "4px", background: "rgba(59,130,246,0.18)", fontSize: "0.75rem" }}>
+                              {skill}
+                            </span>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  <div style={{ marginTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                    <Button
+                      type="button"
+                      onClick={() => void handleMarkDailyAttendance()}
+                      disabled={isPresentToday || portalBusy}
+                      style={{
+                        width: "100%",
+                        backgroundColor: isPresentToday ? "#16a34a" : "#2563eb",
+                        color: "#ffffff",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {isPresentToday ? `A.D Marked Today (${todayIST}) ✅` : "A.D — Mark Today's Attendance"}
+                    </Button>
+                    <Button asChild variant="outline" style={{ width: "100%" }}>
+                      <a href={kyxgoConfig.whatsappLink} target="_blank" rel="noreferrer">
+                        <MessageSquare style={{ width: "15px", height: "15px", marginRight: "6px" }} /> Join Official WhatsApp
+                      </a>
+                    </Button>
+                  </div>
+
+                  <form onSubmit={(e) => void handleSendHelpMessage(e)} style={{ marginTop: "0.75rem", display: "flex", gap: "0.4rem" }}>
+                    <div style={{ position: "relative", flex: 1 }}>
+                      <HelpCircle style={{ width: "15px", height: "15px", position: "absolute", left: "10px", top: "11px", opacity: 0.6 }} />
+                      <Input
+                        placeholder="Help: Message Aditya & Yash..."
+                        value={helpMessage}
+                        onChange={(e) => setHelpMessage(e.target.value)}
+                        style={{ paddingLeft: "32px" }}
+                      />
+                    </div>
+                    <Button type="submit" variant="secondary" disabled={portalBusy || !helpMessage.trim()}>
+                      <Send style={{ width: "15px", height: "15px" }} />
+                    </Button>
+                  </form>
+                </section>
+
+                {authError && <p className="auth-error" role="alert">{authError}</p>}
+                <DialogFooter style={{ marginTop: "0.85rem", gap: "0.4rem" }}>
+                  <Button variant="outline" onClick={() => void handleSignOut()} disabled={authBusy}>
+                    <LogOut aria-hidden="true" /> Sign out
+                  </Button>
+                  <DialogClose asChild><Button>Close</Button></DialogClose>
+                </DialogFooter>
+              </>
+            ) : entryGate === "super_admin" ? (
+              /* SUPER ADMIN (K) LOGIN FORM: ONLY EMAIL + "baby" CODE */
+              <>
+                <DialogHeader>
+                  <p className="eyebrow">KYXGO CORE · SUPER ADMIN GATE (K)</p>
+                  <DialogTitle>Direct Executive Entry</DialogTitle>
+                  <DialogDescription>Enter Super Admin Email and Code to open Command Center.</DialogDescription>
+                </DialogHeader>
+                <form className="auth-form" onSubmit={handleAuthSubmit} noValidate>
+                  <div className="form-field">
+                    <Label htmlFor="super-email">Super Admin Email</Label>
+                    <Input id="super-email" type="email" autoComplete="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} required />
+                  </div>
+                  <div className="form-field">
+                    <Label htmlFor="super-code">Secret Code</Label>
+                    <Input id="super-code" type="password" placeholder="Enter code" value={adminCodeInput} onChange={(e) => setAdminCodeInput(e.target.value)} required />
+                  </div>
+                  {authError && <p className="auth-error" role="alert">{authError}</p>}
+                  <Button
+                    type="submit"
+                    disabled={authBusy || !isSubmitUnlocked}
+                    style={{
+                      backgroundColor: isSubmitUnlocked ? "#2563eb" : "#4b5563",
+                      color: "#ffffff",
+                      opacity: isSubmitUnlocked ? 1 : 0.65,
+                      cursor: isSubmitUnlocked ? "pointer" : "not-allowed",
+                    }}
+                  >
+                    {authBusy ? "Entering…" : "Enter Command Center"} <ArrowRight aria-hidden="true" />
+                  </Button>
+                </form>
+              </>
+            ) : entryGate === "member" ? (
+              /* REGULAR MEMBER (ADMIN) LOGIN FORM: EMAIL + PASSWORD + CONFIRM PASSWORD + "babyBablu" */
+              <>
+                <DialogHeader>
+                  <p className="eyebrow">KYXGO TEAM PORTAL</p>
+                  <DialogTitle>Authorized Member Access</DialogTitle>
+                  <DialogDescription>Enter your whitelisted Email, Password, Confirm Password, and Admin Code.</DialogDescription>
+                </DialogHeader>
+                <form className="auth-form" onSubmit={handleAuthSubmit} noValidate>
+                  <div className="form-field">
+                    <Label htmlFor="member-email">Email ID</Label>
+                    <Input id="member-email" type="email" autoComplete="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} required />
+                  </div>
+                  <div className="form-field">
+                    <Label htmlFor="member-password">Password</Label>
+                    <Input id="member-password" type="password" autoComplete="new-password" value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} required />
+                  </div>
+                  <div className="form-field">
+                    <Label htmlFor="member-confirm-password">Confirm Password</Label>
+                    <Input id="member-confirm-password" type="password" autoComplete="new-password" value={authConfirmPassword} onChange={(e) => setAuthConfirmPassword(e.target.value)} required />
+                  </div>
+                  <div className="form-field">
+                    <Label htmlFor="member-admin-code">Admin Code</Label>
+                    <Input id="member-admin-code" type="password" placeholder="Enter Admin Code" value={adminCodeInput} onChange={(e) => setAdminCodeInput(e.target.value)} required />
+                  </div>
+                  {authError && <p className="auth-error" role="alert">{authError}</p>}
+                  <Button
+                    type="submit"
+                    disabled={authBusy || !isSubmitUnlocked}
+                    style={{
+                      backgroundColor: isSubmitUnlocked ? "#2563eb" : "#4b5563",
+                      color: "#ffffff",
+                      opacity: isSubmitUnlocked ? 1 : 0.65,
+                      cursor: isSubmitUnlocked ? "pointer" : "not-allowed",
+                    }}
+                  >
+                    {authBusy ? "Verifying…" : "Admin"} <ArrowRight aria-hidden="true" />
+                  </Button>
+                </form>
+              </>
+            ) : (
+              /* NORMAL PUBLIC USER LOGIN / REGISTER FORM */
+              <>
+                <DialogHeader>
+                  <p className="eyebrow">Kyxgo account</p>
+                  <DialogTitle>{authMode === "sign-up" ? "Create your account" : authMode === "password-reset" ? "Reset your password" : "Sign in"}</DialogTitle>
+                  <DialogDescription>Sign in or create a free Kyxgo account.</DialogDescription>
                 </DialogHeader>
                 {authMode !== "password-reset" && (
                   <div className="auth-mode-switch" role="group" aria-label="Account action">
@@ -1113,51 +1234,13 @@ export function SiteShell() {
                       <Input id="auth-confirm-password" type="password" autoComplete="new-password" maxLength={AUTH_LIMITS.password} value={authConfirmPassword} onChange={(event) => setAuthConfirmPassword(event.target.value)} required />
                     </div>
                   )}
-
-                  {authMode !== "password-reset" && entryGate !== "public" && (
-                    <div className="form-field">
-                      <Label htmlFor="admin-code">Admin Code</Label>
-                      <Input
-                        id="admin-code"
-                        type="password"
-                        placeholder="Enter Kyxgo Admin Code"
-                        value={adminCodeInput}
-                        onChange={(event) => setAdminCodeInput(event.target.value)}
-                        required
-                      />
-                    </div>
-                  )}
-
                   {authMode === "sign-in" && (
                     <Button type="button" variant="link" className="auth-inline-link" onClick={() => changeAuthMode("password-reset")}>Forgot password?</Button>
                   )}
                   {authError && <p className="auth-error" role="alert">{authError}</p>}
                   {authNotice && <p className="auth-notice" role="status">{authNotice}</p>}
-                  <Button
-                    type="submit"
-                    className={entryGate === "public" ? "button-glow" : undefined}
-                    disabled={authBusy || !isSubmitUnlocked}
-                    style={
-                      entryGate !== "public"
-                        ? {
-                            backgroundColor: isSubmitUnlocked ? "#2563eb" : "#4b5563",
-                            color: "#ffffff",
-                            opacity: isSubmitUnlocked ? 1 : 0.65,
-                            cursor: isSubmitUnlocked ? "pointer" : "not-allowed",
-                            transition: "all 0.2s ease",
-                          }
-                        : undefined
-                    }
-                  >
-                    {authBusy
-                      ? "Processing…"
-                      : authMode === "sign-up"
-                        ? "Create account"
-                        : authMode === "password-reset"
-                          ? "Send reset email"
-                          : entryGate === "public"
-                            ? "Sign in"
-                            : "Admin"}
+                  <Button type="submit" className="button-glow" disabled={authBusy || !isSubmitUnlocked}>
+                    {authBusy ? "Processing…" : authMode === "sign-up" ? "Create account" : authMode === "password-reset" ? "Send reset email" : "Sign in"}
                     <ArrowRight aria-hidden="true" />
                   </Button>
                 </form>
