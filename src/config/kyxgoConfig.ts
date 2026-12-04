@@ -10,7 +10,23 @@ export interface KyxgoMemberRecord {
   isAuthorized: boolean;
 }
 
+export interface KyxgoDocumentRecord {
+  id: string;
+  category: "copyright" | "company";
+  title: string;
+  content: string;
+  uploadedBy: string;
+  visibleToMembers: boolean;
+}
+
 export const kyxgoConfig = {
+  brand: {
+    name: "Kyxgo Technology",
+    domain: "https://kyxgo.dpdns.org/",
+    host: "kyxgo.dpdns.org",
+    contactEmail: "adityarai0133@gmail.com",
+    region: "INDEPENDENT · INDIA",
+  },
   firebase: {
     apiKey: "AIzaSyBbDck24DJ-udQpClYIyK0S5YtFGOpf5FE",
     authDomain: "kyxgo-technology.firebaseapp.com",
@@ -28,7 +44,24 @@ export const kyxgoConfig = {
     timeZone: "Asia/Kolkata",
     resetHour: 0,
     resetMinute: 0,
+    collections: {
+      members: "kyxgo_members",
+      attendance: "kyxgo_attendance",
+      logs: "kyxgo_logs",
+      files: "kyxgo_files",
+    },
   },
+  initialDocuments: [
+    {
+      id: "domain-cert-kyxgo-dpdns-org",
+      category: "company",
+      title: "Domain Ownership Certificate — kyxgo.dpdns.org",
+      content:
+        "Registered Domain: kyxgo.dpdns.org | Registrant: Aditya Rai (adityarai0133@gmail.com) | Registrar: DigitalPlat Domain | Issued: 2026-12-01 | Expiry: 2027-12-01",
+      uploadedBy: "adityarai0133@gmail.com",
+      visibleToMembers: true,
+    },
+  ] satisfies KyxgoDocumentRecord[],
   initialMembers: [
     {
       name: "Aditya Rai",
@@ -78,6 +111,25 @@ export const kyxgoConfig = {
   functionsRegion: "asia-south1",
 } as const;
 
+export function normalizeEmail(email?: string | null): string {
+  return (email ?? "").toLowerCase().trim();
+}
+
+export function isSuperAdminEmail(email?: string | null): boolean {
+  const clean = normalizeEmail(email);
+  if (!clean) return false;
+  return kyxgoConfig.superAdminEmails.some((adminEmail) => normalizeEmail(adminEmail) === clean);
+}
+
+export function isAuthorizedMemberEmail(
+  email: string | null | undefined,
+  membersList: readonly KyxgoMemberRecord[] = kyxgoConfig.initialMembers
+): boolean {
+  const clean = normalizeEmail(email);
+  if (!clean) return false;
+  return membersList.some((m) => m.isAuthorized && normalizeEmail(m.email) === clean);
+}
+
 export function getTodayISTDate(): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: kyxgoConfig.attendance.timeZone,
@@ -85,4 +137,10 @@ export function getTodayISTDate(): string {
     month: "2-digit",
     day: "2-digit",
   }).format(new Date());
+}
+
+export function getNowISTTimestamp(): string {
+  return new Date().toLocaleString("en-IN", {
+    timeZone: kyxgoConfig.attendance.timeZone,
+  });
 }
