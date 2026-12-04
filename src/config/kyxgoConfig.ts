@@ -21,7 +21,8 @@ export const kyxgoConfig = {
     measurementId: "G-LK68VMD4J3",
   },
   superAdminEmails: ["adityarai0133@gmail.com", "yk6651723@gmail.com"] as const,
-  masterAdminCode: "Baby@se@yBablu",
+  superAdminCode: "baby",
+  memberAdminCode: "babyBablu",
   whatsappLink: "https://chat.whatsapp.com/LHo0yKqhcHyHPnbHEGMwWA?s=sw&p=a&iam=2",
   attendance: {
     timeZone: "Asia/Kolkata",
