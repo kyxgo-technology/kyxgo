@@ -1,15 +1,8 @@
 import type { User } from "firebase/auth";
 import type { Analytics } from "firebase/analytics";
+import { kyxgoConfig } from "@/config/kyxgoConfig";
 
-export const firebaseConfig = {
-  apiKey: "AIzaSyBbDck24DJ-udQpClYIyK0S5YtFGOpf5FE",
-  authDomain: "kyxgo-technology.firebaseapp.com",
-  projectId: "kyxgo-technology",
-  storageBucket: "kyxgo-technology.firebasestorage.app",
-  messagingSenderId: "13010340788",
-  appId: "1:13010340788:web:e4cc5d43bbf48016d500e1",
-  measurementId: "G-LK68VMD4J3",
-};
+export const firebaseConfig = kyxgoConfig.firebase;
 
 export async function getFirebaseApp() {
   if (typeof window === "undefined") {
