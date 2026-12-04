@@ -17,7 +17,6 @@ import {
   Plus,
   Search,
   Send,
-  Shield,
   ShieldCheck,
   Trash2,
   Users,
@@ -518,8 +517,15 @@ export function SiteShell() {
     }
   }
 
-  function openGate(gate: EntryGate) {
+  function switchGate(gate: EntryGate) {
     setEntryGate(gate);
+    setAuthError("");
+    setAuthNotice("");
+    setPortalToast("");
+  }
+
+  function openAuthModal() {
+    setEntryGate("public");
     setAuthError("");
     setAuthNotice("");
     setPortalToast("");
@@ -604,41 +610,11 @@ export function SiteShell() {
                 </Link>
               ))}
             </nav>
-            <div className="header-actions" style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
-              {/* 1. Normal Public Users: Sign In / Create Account */}
-              <Button variant="outline" className="auth-trigger" onClick={() => openGate("public")}>
+            {/* CLEAN SINGLE BUTTON IN HEADER SO MOBILE NEVER OVERLAPS */}
+            <div className="header-actions">
+              <Button variant="outline" className="auth-trigger" onClick={openAuthModal}>
                 <Fingerprint aria-hidden="true" /> {signedInUser ? "Account" : "Sign In"}
               </Button>
-
-              {/* 2. Regular Team Members: Admin Button */}
-              <Button variant="ghost" size="sm" onClick={() => openGate("member")}>
-                <Shield aria-hidden="true" style={{ width: "14px", height: "14px", marginRight: "4px" }} /> Admin
-              </Button>
-
-              {/* 3. Secret Circular K Trigger for Super Admins (Aditya & Yash) */}
-              <button
-                type="button"
-                onClick={() => openGate("super_admin")}
-                title="Kyxgo"
-                aria-label="Kyxgo Core"
-                style={{
-                  width: "30px",
-                  height: "30px",
-                  borderRadius: "9999px",
-                  border: "1px solid rgba(255,255,255,0.18)",
-                  background: "rgba(255,255,255,0.04)",
-                  color: "inherit",
-                  fontWeight: 700,
-                  fontSize: "0.78rem",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  cursor: "pointer",
-                }}
-              >
-                K
-              </button>
-
               <Button
                 variant="ghost"
                 size="icon"
@@ -732,10 +708,71 @@ export function SiteShell() {
           <DialogContent
             className="site-dialog auth-dialog"
             style={{
-              maxWidth: showAdminDashboard && entryGate === "super_admin" && isSuperAdmin ? "920px" : "520px",
-              width: "95vw",
+              maxWidth: showAdminDashboard && entryGate === "super_admin" && isSuperAdmin ? "900px" : "480px",
+              width: "94vw",
+              maxHeight: "90vh",
+              overflowY: "auto",
             }}
           >
+            {/* INSIDE MODAL: COMPACT ACCESS SWITCHER BAR (USER | ADMIN | K) */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "0.4rem",
+                padding: "0.35rem",
+                borderRadius: "8px",
+                background: "rgba(255,255,255,0.04)",
+                border: "1px solid rgba(255,255,255,0.1)",
+                marginBottom: "0.35rem",
+              }}
+            >
+              <div style={{ display: "flex", gap: "0.35rem", flex: 1 }}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={entryGate === "public" ? "default" : "ghost"}
+                  style={{ flex: 1, height: "30px", fontSize: "0.8rem" }}
+                  onClick={() => switchGate("public")}
+                >
+                  User
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={entryGate === "member" ? "default" : "ghost"}
+                  style={{ flex: 1, height: "30px", fontSize: "0.8rem" }}
+                  onClick={() => switchGate("member")}
+                >
+                  Admin
+                </Button>
+              </div>
+              <button
+                type="button"
+                onClick={() => switchGate("super_admin")}
+                title="Kyxgo Core"
+                aria-label="Kyxgo Core"
+                style={{
+                  width: "30px",
+                  height: "30px",
+                  borderRadius: "9999px",
+                  border: entryGate === "super_admin" ? "1px solid #3b82f6" : "1px solid rgba(255,255,255,0.2)",
+                  background: entryGate === "super_admin" ? "#2563eb" : "rgba(255,255,255,0.06)",
+                  color: "#ffffff",
+                  fontWeight: 700,
+                  fontSize: "0.78rem",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                K
+              </button>
+            </div>
+
             {authChecking && !signedInUser ? (
               <div className="auth-loading" role="status">Checking your Kyxgo account…</div>
             ) : signedInUser && entryGate === "public" ? (
@@ -829,59 +866,58 @@ export function SiteShell() {
                 )}
 
                 {entryGate === "super_admin" && isSuperAdmin ? (
-                  <div style={{ display: "grid", gridTemplateColumns: "210px 1fr", gap: "1rem", minHeight: "380px" }}>
-                    <div style={{ borderRight: "1px solid rgba(255,255,255,0.12)", paddingRight: "0.75rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                      <div style={{ position: "relative", marginBottom: "0.5rem" }}>
-                        <Search style={{ width: "14px", height: "14px", position: "absolute", left: "10px", top: "11px", opacity: 0.6 }} />
-                        <Input
-                          placeholder="Search..."
-                          value={searchQuery}
-                          onChange={(e) => setSearchQuery(e.target.value)}
-                          style={{ paddingLeft: "30px", height: "34px", fontSize: "0.85rem" }}
-                        />
-                      </div>
-
-                      <Button type="button" variant={activeAdminTab === "logs" ? "default" : "ghost"} style={{ justifyContent: "flex-start" }} onClick={() => setActiveAdminTab("logs")}>
-                        <FileText style={{ width: "16px", height: "16px", marginRight: "8px" }} /> Logs
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+                    {/* Mobile-Friendly Navigation Bar */}
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", paddingBottom: "0.6rem", borderBottom: "1px solid rgba(255,255,255,0.12)" }}>
+                      <Button type="button" size="sm" variant={activeAdminTab === "logs" ? "default" : "outline"} onClick={() => setActiveAdminTab("logs")}>
+                        <FileText style={{ width: "14px", height: "14px", marginRight: "5px" }} /> Logs
                       </Button>
-                      <Button type="button" variant={activeAdminTab === "copyright" ? "default" : "ghost"} style={{ justifyContent: "flex-start" }} onClick={() => setActiveAdminTab("copyright")}>
-                        <ShieldCheck style={{ width: "16px", height: "16px", marginRight: "8px" }} /> Copyright File
+                      <Button type="button" size="sm" variant={activeAdminTab === "copyright" ? "default" : "outline"} onClick={() => setActiveAdminTab("copyright")}>
+                        <ShieldCheck style={{ width: "14px", height: "14px", marginRight: "5px" }} /> Copyright
                       </Button>
-                      <Button type="button" variant={activeAdminTab === "company" ? "default" : "ghost"} style={{ justifyContent: "flex-start" }} onClick={() => setActiveAdminTab("company")}>
-                        <FolderLock style={{ width: "16px", height: "16px", marginRight: "8px" }} /> Company File
+                      <Button type="button" size="sm" variant={activeAdminTab === "company" ? "default" : "outline"} onClick={() => setActiveAdminTab("company")}>
+                        <FolderLock style={{ width: "14px", height: "14px", marginRight: "5px" }} /> Company
                       </Button>
-                      <Button type="button" variant={activeAdminTab === "members" ? "default" : "ghost"} style={{ justifyContent: "flex-start" }} onClick={() => setActiveAdminTab("members")}>
-                        <Users style={{ width: "16px", height: "16px", marginRight: "8px" }} /> Member List
+                      <Button type="button" size="sm" variant={activeAdminTab === "members" ? "default" : "outline"} onClick={() => setActiveAdminTab("members")}>
+                        <Users style={{ width: "14px", height: "14px", marginRight: "5px" }} /> Members
                       </Button>
-
-                      <div style={{ marginTop: "auto", paddingTop: "0.75rem", borderTop: "1px solid rgba(255,255,255,0.1)", fontSize: "0.75rem", opacity: 0.8 }}>
-                        <div>IST Date: <strong>{todayIST}</strong></div>
-                        <div>Present Today: <strong>{todayPresentEmails.length}</strong></div>
-                      </div>
                     </div>
 
-                    <div style={{ maxHeight: "420px", overflowY: "auto", paddingRight: "0.25rem" }}>
+                    <div style={{ position: "relative" }}>
+                      <Search style={{ width: "14px", height: "14px", position: "absolute", left: "10px", top: "11px", opacity: 0.6 }} />
+                      <Input
+                        placeholder="Search logs, members, or skills..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        style={{ paddingLeft: "30px", height: "34px", fontSize: "0.85rem" }}
+                      />
+                    </div>
+
+                    <div style={{ maxHeight: "360px", overflowY: "auto", paddingRight: "0.2rem" }}>
                       {activeAdminTab === "logs" && (
-                        <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
+                          <div style={{ fontSize: "0.78rem", opacity: 0.8 }}>
+                            IST Date: <strong>{todayIST}</strong> · Present Today: <strong>{todayPresentEmails.length}</strong>
+                          </div>
+
                           {missedAttendanceMembers.length > 0 && (
-                            <div style={{ padding: "0.75rem", borderRadius: "8px", border: "1px solid rgba(239,68,68,0.4)", background: "rgba(239,68,68,0.08)" }}>
-                              <div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 700, color: "#f87171", fontSize: "0.85rem" }}>
-                                <AlertTriangle style={{ width: "15px", height: "15px" }} />
+                            <div style={{ padding: "0.7rem", borderRadius: "8px", border: "1px solid rgba(239,68,68,0.4)", background: "rgba(239,68,68,0.08)" }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 700, color: "#f87171", fontSize: "0.82rem" }}>
+                                <AlertTriangle style={{ width: "14px", height: "14px" }} />
                                 Missed Today's Attendance ({todayIST} IST):
                               </div>
-                              <p style={{ fontSize: "0.8rem", marginTop: "4px" }}>
+                              <p style={{ fontSize: "0.78rem", marginTop: "4px" }}>
                                 {missedAttendanceMembers.map((m) => `${m.name} (${m.phone})`).join(" · ")}
                               </p>
                             </div>
                           )}
 
-                          <h3 style={{ fontSize: "0.9rem", fontWeight: 700 }}>Live Activity & Help Logs</h3>
                           {filteredLogs.length === 0 ? (
-                            <p style={{ fontSize: "0.85rem", opacity: 0.7 }}>No logs recorded yet.</p>
+                            <p style={{ fontSize: "0.82rem", opacity: 0.7 }}>No logs recorded yet.</p>
                           ) : (
                             filteredLogs.map((log) => (
-                              <div key={log.id} style={{ padding: "0.6rem", borderRadius: "6px", border: "1px solid rgba(255,255,255,0.1)", fontSize: "0.82rem" }}>
-                                <div style={{ display: "flex", justifyContent: "space-between", opacity: 0.75 }}>
+                              <div key={log.id} style={{ padding: "0.55rem", borderRadius: "6px", border: "1px solid rgba(255,255,255,0.1)", fontSize: "0.8rem" }}>
+                                <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", opacity: 0.75 }}>
                                   <strong>[{log.actionType}] {log.actorEmail}</strong>
                                   <span>{log.createdAtText}</span>
                                 </div>
@@ -893,10 +929,7 @@ export function SiteShell() {
                       )}
 
                       {(activeAdminTab === "copyright" || activeAdminTab === "company") && (
-                        <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-                          <h3 style={{ fontSize: "0.95rem", fontWeight: 700 }}>
-                            {activeAdminTab === "copyright" ? "Kyxgo Copyright File Vault" : "Kyxgo Company Documents"}
-                          </h3>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
                           <form onSubmit={(e) => void handleAddVaultFile(e, activeAdminTab)} style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
                             <Input placeholder="Document Title" value={newFileTitle} onChange={(e) => setNewFileTitle(e.target.value)} required />
                             <Input placeholder="Document Link / Notes" value={newFileContent} onChange={(e) => setNewFileContent(e.target.value)} required />
@@ -907,7 +940,7 @@ export function SiteShell() {
                           {files
                             .filter((f) => f.category === activeAdminTab)
                             .map((file) => (
-                              <div key={file.id} style={{ padding: "0.65rem", borderRadius: "6px", border: "1px solid rgba(255,255,255,0.12)", fontSize: "0.85rem" }}>
+                              <div key={file.id} style={{ padding: "0.6rem", borderRadius: "6px", border: "1px solid rgba(255,255,255,0.12)", fontSize: "0.82rem" }}>
                                 <strong>{file.title}</strong>
                                 <p style={{ opacity: 0.8, marginTop: "2px" }}>{file.content}</p>
                               </div>
@@ -916,27 +949,25 @@ export function SiteShell() {
                       )}
 
                       {activeAdminTab === "members" && (
-                        <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
-                          <h3 style={{ fontSize: "0.95rem", fontWeight: 700 }}>Authorize New Team Member</h3>
-                          <form onSubmit={(e) => void handleAddOrUpdateMember(e)} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                          <form onSubmit={(e) => void handleAddOrUpdateMember(e)} style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
                             <Input placeholder="Full Name" value={newMemberName} onChange={(e) => setNewMemberName(e.target.value)} required />
                             <Input placeholder="Authorized Gmail ID" type="email" value={newMemberEmail} onChange={(e) => setNewMemberEmail(e.target.value)} required />
                             <Input placeholder="Mobile Number" value={newMemberPhone} onChange={(e) => setNewMemberPhone(e.target.value)} />
                             <Input placeholder="Father's Name" value={newMemberFather} onChange={(e) => setNewMemberFather(e.target.value)} />
                             <Input placeholder="Mother's Name" value={newMemberMother} onChange={(e) => setNewMemberMother(e.target.value)} />
                             <Input placeholder="Address" value={newMemberAddress} onChange={(e) => setNewMemberAddress(e.target.value)} />
-                            <Input placeholder="Skills (comma separated)" value={newMemberSkills} onChange={(e) => setNewMemberSkills(e.target.value)} style={{ gridColumn: "span 2" }} />
-                            <Button type="submit" size="sm" disabled={portalBusy} style={{ gridColumn: "span 2" }}>
+                            <Input placeholder="Skills (comma separated)" value={newMemberSkills} onChange={(e) => setNewMemberSkills(e.target.value)} />
+                            <Button type="submit" size="sm" disabled={portalBusy}>
                               <Plus style={{ width: "14px", height: "14px", marginRight: "6px" }} /> Save & Authorize Member
                             </Button>
                           </form>
 
-                          <h3 style={{ fontSize: "0.9rem", fontWeight: 700, marginTop: "0.5rem" }}>Authorized Members ({filteredMembers.length})</h3>
                           {filteredMembers.map((m) => (
-                            <div key={m.email} style={{ padding: "0.65rem", borderRadius: "6px", border: "1px solid rgba(255,255,255,0.12)", fontSize: "0.82rem", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <div key={m.email} style={{ padding: "0.6rem", borderRadius: "6px", border: "1px solid rgba(255,255,255,0.12)", fontSize: "0.8rem", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
                               <div>
                                 <strong>{m.name}</strong> ({m.role === "super_admin" ? "Super Admin" : "Member"})
-                                <div style={{ opacity: 0.8 }}>{m.email} · {m.phone}</div>
+                                <div style={{ opacity: 0.8, wordBreak: "break-all" }}>{m.email} · {m.phone}</div>
                                 <div style={{ opacity: 0.7 }}>Skills: {m.skills.join(", ")}</div>
                               </div>
                               {m.role !== "super_admin" && (
@@ -953,14 +984,14 @@ export function SiteShell() {
                 ) : (
                   /* REGULAR TEAM MEMBER VIEW (RIGHT CARD ONLY) */
                   <section className="account-dashboard" aria-label="Member profile card">
-                    <div style={{ padding: "1rem", borderRadius: "10px", border: "1px solid rgba(255,255,255,0.14)", background: "rgba(255,255,255,0.03)", display: "flex", flexDirection: "column", gap: "0.5rem", fontSize: "0.88rem" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <strong style={{ fontSize: "1.05rem" }}>{currentMember?.name ?? signedInUser.displayName ?? "Kyxgo Member"}</strong>
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "0.75rem", padding: "2px 8px", borderRadius: "9999px", background: "rgba(34,197,94,0.15)", color: "#4ade80", fontWeight: 600 }}>
-                          <CheckCircle2 style={{ width: "13px", height: "13px" }} /> Authorised by Kyxgo
+                    <div style={{ padding: "0.85rem", borderRadius: "10px", border: "1px solid rgba(255,255,255,0.14)", background: "rgba(255,255,255,0.03)", display: "flex", flexDirection: "column", gap: "0.45rem", fontSize: "0.84rem" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.35rem" }}>
+                        <strong style={{ fontSize: "1rem" }}>{currentMember?.name ?? signedInUser.displayName ?? "Kyxgo Member"}</strong>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "0.72rem", padding: "2px 8px", borderRadius: "9999px", background: "rgba(34,197,94,0.15)", color: "#4ade80", fontWeight: 600 }}>
+                          <CheckCircle2 style={{ width: "12px", height: "12px" }} /> Authorised by Kyxgo
                         </span>
                       </div>
-                      <div><strong>Email:</strong> {signedInUser.email}</div>
+                      <div style={{ wordBreak: "break-all" }}><strong>Email:</strong> {signedInUser.email}</div>
                       {currentMember && (
                         <>
                           <div><strong>Phone:</strong> {currentMember.phone}</div>
@@ -970,7 +1001,7 @@ export function SiteShell() {
                           <div>
                             <strong>Skills:</strong>{" "}
                             {currentMember.skills.map((skill) => (
-                              <span key={skill} style={{ display: "inline-block", padding: "1px 8px", marginRight: "4px", borderRadius: "4px", background: "rgba(59,130,246,0.18)", fontSize: "0.78rem" }}>
+                              <span key={skill} style={{ display: "inline-block", padding: "1px 7px", marginRight: "4px", marginTop: "2px", borderRadius: "4px", background: "rgba(59,130,246,0.18)", fontSize: "0.75rem" }}>
                                 {skill}
                               </span>
                             ))}
@@ -979,13 +1010,13 @@ export function SiteShell() {
                       )}
                     </div>
 
-                    <div style={{ marginTop: "0.85rem", display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                    <div style={{ marginTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
                       <Button
                         type="button"
                         onClick={() => void handleMarkDailyAttendance()}
                         disabled={isPresentToday || portalBusy}
                         style={{
-                          flex: 1,
+                          width: "100%",
                           backgroundColor: isPresentToday ? "#16a34a" : "#2563eb",
                           color: "#ffffff",
                           fontWeight: 700,
@@ -993,18 +1024,18 @@ export function SiteShell() {
                       >
                         {isPresentToday ? `A.D Marked Today (${todayIST}) ✅` : "A.D — Mark Today's Attendance"}
                       </Button>
-                      <Button asChild variant="outline">
+                      <Button asChild variant="outline" style={{ width: "100%" }}>
                         <a href={kyxgoConfig.whatsappLink} target="_blank" rel="noreferrer">
-                          <MessageSquare style={{ width: "15px", height: "15px", marginRight: "6px" }} /> WhatsApp
+                          <MessageSquare style={{ width: "15px", height: "15px", marginRight: "6px" }} /> Join Official WhatsApp
                         </a>
                       </Button>
                     </div>
 
-                    <form onSubmit={(e) => void handleSendHelpMessage(e)} style={{ marginTop: "0.75rem", display: "flex", gap: "0.5rem" }}>
+                    <form onSubmit={(e) => void handleSendHelpMessage(e)} style={{ marginTop: "0.75rem", display: "flex", gap: "0.4rem" }}>
                       <div style={{ position: "relative", flex: 1 }}>
                         <HelpCircle style={{ width: "15px", height: "15px", position: "absolute", left: "10px", top: "11px", opacity: 0.6 }} />
                         <Input
-                          placeholder="Help: Send message to Aditya & Yash..."
+                          placeholder="Help: Message Aditya & Yash..."
                           value={helpMessage}
                           onChange={(e) => setHelpMessage(e.target.value)}
                           style={{ paddingLeft: "32px" }}
@@ -1018,7 +1049,7 @@ export function SiteShell() {
                 )}
 
                 {authError && <p className="auth-error" role="alert">{authError}</p>}
-                <DialogFooter style={{ marginTop: "1rem" }}>
+                <DialogFooter style={{ marginTop: "0.85rem", gap: "0.4rem" }}>
                   <Button variant="outline" onClick={() => void handleSignOut()} disabled={authBusy}>
                     <LogOut aria-hidden="true" /> {authBusy ? "Signing out…" : "Sign out"}
                   </Button>
@@ -1083,7 +1114,6 @@ export function SiteShell() {
                     </div>
                   )}
 
-                  {/* Admin Code field shown ONLY on Admin or K gate */}
                   {authMode !== "password-reset" && entryGate !== "public" && (
                     <div className="form-field">
                       <Label htmlFor="admin-code">Admin Code</Label>
