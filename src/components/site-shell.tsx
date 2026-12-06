@@ -72,7 +72,13 @@ import {
   getFirebaseAuthErrorMessage,
   strongPasswordSchema,
 } from "@/lib/auth-validation";
-import { getTodayISTDate, kyxgoConfig, type KyxgoMemberRecord } from "@/config/kyxgoConfig";
+import {
+  getTodayISTDate,
+  isSuperAdminEmail,
+  kyxgoConfig,
+  type KyxgoMemberRecord,
+} from "@/config/kyxgoConfig";
+import { getPortalEntryError } from "@/lib/portal-utils";
 
 const navigation = [
   { label: "Home", to: "/" },
@@ -116,9 +122,9 @@ function getClientFirestore() {
   return getFirestore(app);
 }
 
-const SUPER_ADMIN_LIST = ["adityarai0133@gmail.com", "yk6651723@gmail.com"];
-const SUPER_ADMIN_CODE = "baby";
-const MEMBER_ADMIN_CODE = "babyBablu";
+const SUPER_ADMIN_LIST: readonly string[] = kyxgoConfig.superAdminEmails;
+const SUPER_ADMIN_CODE = kyxgoConfig.superAdminCode;
+const MEMBER_ADMIN_CODE = kyxgoConfig.memberAdminCode;
 
 const UI = {
   glassPanel: {
@@ -212,11 +218,8 @@ export function SiteShell() {
 
   const isSuperAdmin = useMemo(() => {
     if (!activePortalEmail) return false;
-    return (
-      SUPER_ADMIN_LIST.includes(activePortalEmail) ||
-      currentMember?.role === "super_admin"
-    );
-  }, [activePortalEmail, currentMember]);
+    return isSuperAdminEmail(activePortalEmail);
+  }, [activePortalEmail]);
 
   const isPresentToday = useMemo(() => {
     if (!activePortalEmail) return false;
@@ -224,24 +227,20 @@ export function SiteShell() {
   }, [activePortalEmail, todayPresentEmails]);
 
   const isFormReady = useMemo(() => {
-    const cleanEmail = authEmail.toLowerCase().trim();
     if (entryGate === "super_admin") {
-      return SUPER_ADMIN_LIST.includes(cleanEmail) && adminCodeInput.trim() === SUPER_ADMIN_CODE;
+      return getPortalEntryError(authEmail, adminCodeInput, "super_admin") === null;
     }
     if (entryGate === "member") {
-      const isWhitelisted = members.some(
-        (m) => m.isAuthorized && m.email.toLowerCase().trim() === cleanEmail
-      );
       return (
-        isWhitelisted &&
+        getPortalEntryError(authEmail, adminCodeInput, "member") === null &&
         authPassword.length >= 6 &&
-        authPassword === authConfirmPassword &&
-        adminCodeInput.trim() === MEMBER_ADMIN_CODE
+        authPassword.length <= AUTH_LIMITS.password
       );
     }
+    const cleanEmail = authEmail.toLowerCase().trim();
     if (authMode === "password-reset") return cleanEmail.length > 3;
     return cleanEmail.length > 3 && authPassword.length >= 6;
-  }, [authMode, entryGate, authEmail, authPassword, authConfirmPassword, adminCodeInput, members]);
+  }, [authMode, entryGate, authEmail, authPassword, adminCodeInput]);
 
   useEffect(() => {
     let active = true;
@@ -358,7 +357,7 @@ export function SiteShell() {
 
   async function handleAuthSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const cleanEmail = authEmail.toLowerCase().trim();
+    const cleanEmail = authEmail.replace(/[\u0000-\u001F\u007F]/g, "").trim().toLowerCase();
     setAuthError("");
     setAuthNotice("");
 
@@ -367,15 +366,20 @@ export function SiteShell() {
       return;
     }
 
-    // 1. SUPER ADMIN (K GATE): ONLY EMAIL + "baby" CODE
+    // 1. SUPER ADMIN (K GATE): configured email + exact access code
     if (entryGate === "super_admin") {
-      if (!SUPER_ADMIN_LIST.includes(cleanEmail)) {
-        setAuthError(`Access Denied: "${cleanEmail}" is not authorized for Executive K access.`);
+      const gateError = getPortalEntryError(cleanEmail, adminCodeInput, "super_admin");
+      if (gateError === "invalid-email") {
+        setAuthError("Enter a valid email address.");
+        return;
+      }
+      if (gateError === "unauthorized-super-admin") {
+        setAuthError(`Access denied: ${cleanEmail} is not on the Super Admin list.`);
         void writeAuditLog(cleanEmail, "DENIED_K_GATE", "Non-super-admin attempted secret K login.");
         return;
       }
-      if (adminCodeInput.trim() !== SUPER_ADMIN_CODE) {
-        setAuthError("Invalid Secret Code.");
+      if (gateError === "invalid-super-admin-code") {
+        setAuthError("Incorrect Super Admin access code.");
         return;
       }
       setSuperAdminSessionEmail(cleanEmail);
@@ -385,48 +389,37 @@ export function SiteShell() {
       return;
     }
 
-    // 2. REGULAR TEAM MEMBER (ADMIN GATE): EMAIL + PASSWORD + CONFIRM PASSWORD + "babyBablu"
+    // 2. REGULAR / ADVANCE MEMBER: any valid Firebase email + password + exact access code
     if (entryGate === "member") {
-      const matchedMember = members.find(
-        (m) => m.isAuthorized && m.email.toLowerCase().trim() === cleanEmail
-      );
-      if (!matchedMember) {
-        setAuthError(`Access Denied: "${cleanEmail}" is not authorized by Kyxgo Technology.`);
-        void writeAuditLog(cleanEmail, "DENIED_LOGIN", "Unauthorized email attempted Admin login.");
+      const gateError = getPortalEntryError(cleanEmail, adminCodeInput, "member");
+      if (gateError === "invalid-email") {
+        setAuthError("Enter a valid email address.");
+        return;
+      }
+      if (gateError === "invalid-member-code") {
+        setAuthError("Incorrect member access code.");
         return;
       }
       if (!authPassword || authPassword.length < 6) {
         setAuthError("Password must be at least 6 characters.");
         return;
       }
-      if (authPassword !== authConfirmPassword) {
-        setAuthError("Password and Confirm Password do not match.");
-        return;
-      }
-      if (adminCodeInput.trim() !== MEMBER_ADMIN_CODE) {
-        setAuthError("Invalid Admin Code.");
+      if (authPassword.length > AUTH_LIMITS.password) {
+        setAuthError("Password must be 128 characters or fewer.");
         return;
       }
 
       setAuthBusy(true);
       try {
-        let user: User | null = null;
-        try {
-          user = await signInWithFirebase(cleanEmail, authPassword);
-        } catch {
-          try {
-            user = await createFirebaseAccount(cleanEmail, authPassword, matchedMember.name);
-          } catch {
-            // Allow verified whitelist + code session
-          }
-        }
-        if (user) setSignedInUser(user);
+        const user = await signInWithFirebase(cleanEmail, authPassword);
+        setSignedInUser(user);
         setMemberSessionEmail(cleanEmail);
         setAuthPassword("");
-        setAuthConfirmPassword("");
         setAdminCodeInput("");
-        void writeAuditLog(cleanEmail, "MEMBER_LOGIN", `Authorized member ${matchedMember.name} entered portal.`);
+        void writeAuditLog(cleanEmail, "MEMBER_LOGIN", "Member entered the team portal.");
         void syncPortalFromFirestore(cleanEmail);
+      } catch (error) {
+        setAuthError(getFirebaseAuthErrorMessage(error, "sign-in"));
       } finally {
         setAuthBusy(false);
       }
@@ -1624,7 +1617,7 @@ export function SiteShell() {
                 </DialogFooter>
               </>
             ) : entryGate === "super_admin" ? (
-              /* SUPER ADMIN (K) LOGIN FORM: ONLY EMAIL + "baby" CODE */
+              /* SUPER ADMIN (K) LOGIN FORM: configured email + exact code */
               <>
                 <DialogHeader>
                   <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "#38bdf8", fontSize: "0.74rem", fontWeight: 700 }}>
@@ -1647,7 +1640,7 @@ export function SiteShell() {
                   {authError && <p className="auth-error" role="alert">{authError}</p>}
                   <Button
                     type="submit"
-                    disabled={authBusy}
+                    disabled={authBusy || !isFormReady}
                     style={{
                       height: "42px",
                       borderRadius: "12px",
@@ -1672,7 +1665,7 @@ export function SiteShell() {
                   </div>
                   <DialogTitle style={{ fontSize: "1.3rem", fontWeight: 800 }}>Authorized Member Login</DialogTitle>
                   <DialogDescription style={{ color: "#94a3b8" }}>
-                    Enter your whitelisted Email, Password, Confirm Password, and Admin Code.
+                    Enter a valid email, your Firebase password, and the member access code.
                   </DialogDescription>
                 </DialogHeader>
                 <form className="auth-form" onSubmit={handleAuthSubmit} noValidate style={{ display: "flex", flexDirection: "column", gap: "0.75rem", marginTop: "0.4rem" }}>
@@ -1681,12 +1674,8 @@ export function SiteShell() {
                     <Input id="member-email" type="email" autoComplete="email" style={UI.input} value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} required />
                   </div>
                   <div className="form-field">
-                    <Label htmlFor="member-password" style={{ color: "#cbd5e1", fontSize: "0.8rem" }}>Password</Label>
-                    <Input id="member-password" type="password" autoComplete="new-password" style={UI.input} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} required />
-                  </div>
-                  <div className="form-field">
-                    <Label htmlFor="member-confirm-password" style={{ color: "#cbd5e1", fontSize: "0.8rem" }}>Confirm Password</Label>
-                    <Input id="member-confirm-password" type="password" autoComplete="new-password" style={UI.input} value={authConfirmPassword} onChange={(e) => setAuthConfirmPassword(e.target.value)} required />
+                    <Label htmlFor="member-password" style={{ color: "#cbd5e1", fontSize: "0.8rem" }}>Firebase Password</Label>
+                    <Input id="member-password" type="password" autoComplete="current-password" maxLength={AUTH_LIMITS.password} style={UI.input} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} required />
                   </div>
                   <div className="form-field">
                     <Label htmlFor="member-admin-code" style={{ color: "#cbd5e1", fontSize: "0.8rem" }}>Admin Code</Label>
@@ -1695,7 +1684,7 @@ export function SiteShell() {
                   {authError && <p className="auth-error" role="alert">{authError}</p>}
                   <Button
                     type="submit"
-                    disabled={authBusy}
+                    disabled={authBusy || !isFormReady}
                     style={{
                       height: "42px",
                       borderRadius: "12px",

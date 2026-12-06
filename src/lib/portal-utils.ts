@@ -1,6 +1,13 @@
 import { kyxgoConfig } from "@/config/kyxgoConfig";
+import { authEmailSchema } from "@/lib/auth-validation";
 
 export type KyxgoRole = "super_admin" | "member";
+export type PortalGate = "super_admin" | "member";
+export type PortalEntryError =
+  | "invalid-email"
+  | "unauthorized-super-admin"
+  | "invalid-super-admin-code"
+  | "invalid-member-code";
 
 export type KyxgoMember = {
   uid: string;
@@ -42,4 +49,23 @@ export function isSuperAdmin(value: unknown): value is KyxgoMember {
 
 export function normalizeMemberEmail(value: string) {
   return value.trim().toLowerCase();
+}
+
+export function getPortalEntryError(
+  email: string,
+  code: string,
+  gate: PortalGate,
+): PortalEntryError | null {
+  const parsedEmail = authEmailSchema.safeParse(email);
+  if (!parsedEmail.success) return "invalid-email";
+
+  if (gate === "super_admin") {
+    const authorized = kyxgoConfig.superAdminEmails.some(
+      (adminEmail) => normalizeMemberEmail(adminEmail) === parsedEmail.data,
+    );
+    if (!authorized) return "unauthorized-super-admin";
+    return code === kyxgoConfig.superAdminCode ? null : "invalid-super-admin-code";
+  }
+
+  return code === kyxgoConfig.memberAdminCode ? null : "invalid-member-code";
 }
